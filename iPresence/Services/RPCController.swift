@@ -203,7 +203,7 @@ final class RPCController {
             let rawAppID = self.settings.applicationID.trimmingCharacters(in: .whitespacesAndNewlines)
             if !rawAppID.isEmpty && appID == nil && self.lastWarnedApplicationID != rawAppID {
                 self.lastWarnedApplicationID = rawAppID
-                Logger.shared.warn("Artwork", "Ignoring invalid Discord Application ID \"\(rawAppID)\" — it should be the numeric ID from the Developer Portal")
+                Logger.shared.warn("Artwork", "Ignoring invalid Discord Application ID \"\(rawAppID)\" \u{2014} it should be the numeric ID from the Developer Portal")
             }
 
             var largeImageKey: String?

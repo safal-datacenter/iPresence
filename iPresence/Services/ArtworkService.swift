@@ -317,10 +317,11 @@ actor ArtworkService {
             request.httpBody = try JSONSerialization.data(withJSONObject: ["urls": [imageURL.absoluteString]])
 
             let (data, response) = try await URLSession.shared.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+                let bodySnippet = String(data: data.prefix(200), encoding: .utf8) ?? ""
                 await MainActor.run {
-                    Logger.shared.warn("Artwork", "Discord external-assets HTTP \(code)")
+                    Logger.shared.warn("Artwork", "Discord external-assets HTTP \(code): \(bodySnippet)")
                 }
                 return nil
             }
@@ -329,7 +330,14 @@ actor ArtworkService {
             if let path = items.first?.external_asset_path, !path.isEmpty {
                 let normalized = path.hasPrefix("mp:") ? path : "mp:\(path)"
                 discordAssetCache[cacheKey] = normalized
+                await MainActor.run {
+                    Logger.shared.info("Artwork", "Resolved Discord external asset: \(normalized)")
+                }
                 return normalized
+            }
+            let bodySnippet = String(data: data.prefix(200), encoding: .utf8) ?? ""
+            await MainActor.run {
+                Logger.shared.warn("Artwork", "Discord external-assets returned no asset path: \(bodySnippet)")
             }
             return nil
         } catch {

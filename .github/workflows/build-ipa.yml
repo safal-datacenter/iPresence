@@ -1,0 +1,60 @@
+name: Build Unsigned IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned Release app (iOS 18+)
+        run: |
+          xcodebuild \
+            -project iPresence.xcodeproj \
+            -scheme iPresence \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO \
+            build
+
+      - name: Verify Info.plist & LaunchScreen in built app
+        run: |
+          APP="build/DerivedData/Build/Products/Release-iphoneos/iPresence.app"
+          echo "=== Info.plist launch & privacy keys ==="
+          /usr/libexec/PlistBuddy -c "Print :UILaunchStoryboardName" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :UIRequiresFullScreen" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSAppleMusicUsageDescription" "$APP/Info.plist"
+          test -d "$APP/Base.lproj/LaunchScreen.storyboardc" || test -d "$APP/LaunchScreen.storyboardc"
+          echo "LaunchScreen.storyboardc verified!"
+
+      - name: Package iPresence.ipa
+        run: |
+          mkdir -p build/Payload
+          cp -r build/DerivedData/Build/Products/Release-iphoneos/iPresence.app build/Payload/
+          cd build
+          zip -r iPresence.ipa Payload
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPresence-unsigned-ipa
+          path: build/iPresence.ipa
+          retention-days: 30

@@ -1,8 +1,9 @@
 import Foundation
 import Observation
+import Security
 
 /// Free, open-source scrobbling via ListenBrainz (`api.listenbrainz.org`).
-/// Requires only a free user token — no API key, shared secret, or paid plan.
+/// Requires only a free user token - no API key, shared secret, or paid plan.
 @Observable
 @MainActor
 final class ListenBrainzService {
@@ -79,7 +80,12 @@ final class ListenBrainzService {
                 return false
             }
 
-            KeychainHelper.saveString(trimmed, account: KeychainHelper.listenBrainzTokenAccount)
+            let saveStatus = KeychainHelper.saveStringReportingStatus(trimmed, account: KeychainHelper.listenBrainzTokenAccount)
+            guard saveStatus == errSecSuccess else {
+                lastError = "Token is valid but could not be saved to the Keychain (error \(saveStatus))."
+                Logger.shared.error("ListenBrainz", "Keychain save failed (OSStatus \(saveStatus))")
+                return false
+            }
             userToken = trimmed
             hasToken = true
             verifiedUsername = decoded.user_name
@@ -211,7 +217,7 @@ final class ListenBrainzService {
         ]
 
         if await postJSON(body) {
-            Logger.shared.info("ListenBrainz", "Playing Now: \(track.artist) — \(track.title)")
+            Logger.shared.info("ListenBrainz", "Playing Now: \(track.artist) \u{2014} \(track.title)")
         }
     }
 
@@ -219,7 +225,7 @@ final class ListenBrainzService {
         if await postSingleListen(listen) {
             sessionListenCount += 1
             lastSubmittedTitle = listen.track
-            Logger.shared.success("ListenBrainz", "Scrobbled: \(listen.artist) — \(listen.track)")
+            Logger.shared.success("ListenBrainz", "Scrobbled: \(listen.artist) \u{2014} \(listen.track)")
             await flushPendingQueue()
         } else {
             if pendingQueue.count >= maxQueueSize {

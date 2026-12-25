@@ -1,6 +1,17 @@
-# iPresence — Apple Music Rich Presence for Discord (iOS 18+)
+<p align="center">
+  <img src="Gemini_Generated_Image.jpeg" alt="iPresence logo" width="220">
+</p>
 
-A lightweight, native **iOS 18 SwiftUI** app that displays your currently playing **Apple Music** track as a **Listening** Rich Presence status on Discord—with **no paid Apple Developer account or paid provisioning profiles required**.
+<h1 align="center">iPresence — Apple Music Rich Presence for Discord (iOS 18+)</h1>
+
+<p align="center">
+  An Apple Music → Discord Rich Presence (RPC) client for iOS.
+</p>
+
+A lightweight, native **iOS 18 SwiftUI** app that displays your currently playing **Apple Music** track as a **Listening** Rich Presence status on Discord — with **no paid Apple Developer account or paid provisioning profiles required**.
+
+> ### 📝 Note for @civilbreak
+> We're using this logo for now, but **we'll change it later**. This is a placeholder — please don't treat it as final artwork.
 
 ## Features
 - **Apple Music live tracking** via `MediaPlayer` (`MPMusicPlayerController.systemMusicPlayer`) with instant notifications and a lightweight fallback poll.
@@ -27,27 +38,3 @@ A lightweight, native **iOS 18 SwiftUI** app that displays your currently playin
 1. Install [XcodeGen](https://github.com/yonaskolb/XcodeGen) if you don't have it:
    ```bash
    brew install xcodegen
-   ```
-2. Generate the Xcode project:
-   ```bash
-   xcodegen generate
-   ```
-3. Open `iPresence.xcodeproj` in Xcode 16+.
-4. Go to **Signing & Capabilities**, choose your **Personal Team** (free Apple ID), and change the **Bundle Identifier** to something unique (e.g. `com.yourname.ipresence`).
-5. Plug in your iOS 18 iPhone, select it as the run destination, and press **Run**.
-6. On your iPhone, go to **Settings → General → VPN & Device Management** and trust your developer profile.
-
----
-
-## First-Time Setup in the App
-1. Open **Settings** in iPresence and paste your Discord token (saved securely in the iOS Keychain).
-2. *(Optional)* Create a free app at the [Discord Developer Portal](https://discord.com/developers/applications) and paste its **Application ID** in Settings to enable automatic album cover art via Discord's external-assets proxy.
-3. On the **Presence** tab, tap **Allow Apple Music Access**.
-4. Play a song in Apple Music and tap **Connect to Discord**.
-
----
-
-## Notes
-- **Discord Terms of Service:** Connecting to the Discord Gateway with a personal user token is against Discord's ToS. Use at your own discretion and never share your token.
-- **What stays local:** No backend server is required—everything runs directly on your iPhone.
-- **iOS 18 requirement:** Targets iOS 18.0+ (`arm64`) using SwiftUI and the `@Observable` macro.

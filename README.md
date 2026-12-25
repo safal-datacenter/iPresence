@@ -5,7 +5,10 @@
 <h1 align="center">iPresence — Apple Music Rich Presence for Discord (iOS 18+)</h1>
 
 <p align="center">
-  An Apple Music → Discord Rich Presence (RPC) client for iOS.
+  <img src="low_res_New_Apple_Music_Default_M2irDkQJzK-6cb35487ae.png" alt="Apple Music" height="22" align="absmiddle">
+  &rarr;
+  <img src="discord-logo-discord-icon-transparent-free-png.webp" alt="Discord" height="22" align="absmiddle">
+  Rich Presence (RPC) client for iOS.
 </p>
 
 A lightweight, native **iOS 18 SwiftUI** app that displays your currently playing **Apple Music** track as a **Listening** Rich Presence status on Discord — with **no paid Apple Developer account or paid provisioning profiles required**.

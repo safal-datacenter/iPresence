@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Security
 
 @Observable
 @MainActor
@@ -12,12 +13,18 @@ final class RPCController {
     let listenBrainz = ListenBrainzService()
     private let artworkService = ArtworkService()
 
+    private(set) var tokenSaveError: String?
+
+    /// Backed by the observable in-memory cache so SwiftUI refreshes as soon as a
+    /// token is saved or cleared. The cache is loaded from the Keychain in `init`.
     var hasSavedToken: Bool {
-        !(KeychainHelper.loadToken() ?? "").isEmpty
+        !tokenCache.isEmpty
     }
 
     private var tokenCache: String = ""
     private var presenceTask: Task<Void, Never>?
+    private var presenceDebounceTask: Task<Void, Never>?
+    private var lastWarnedApplicationID: String?
 
     init() {
         tokenCache = KeychainHelper.loadToken() ?? ""
@@ -44,11 +51,28 @@ final class RPCController {
         }
     }
 
-    func updateToken(_ newToken: String) {
+    @discardableResult
+    func updateToken(_ newToken: String) -> Bool {
         let trimmed = KeychainHelper.sanitizeToken(newToken)
-        KeychainHelper.saveToken(trimmed)
         tokenCache = trimmed
-        Logger.shared.info("Security", trimmed.isEmpty ? "Discord token removed from Keychain" : "Discord token saved securely to Keychain")
+
+        if trimmed.isEmpty {
+            KeychainHelper.deleteToken()
+            tokenSaveError = nil
+            Logger.shared.info("Security", "Discord token removed from Keychain")
+            return true
+        }
+
+        let status = KeychainHelper.saveTokenReportingStatus(trimmed)
+        guard status == errSecSuccess else {
+            tokenSaveError = "Keychain rejected the token (error \(status)), so it won't persist after you close the app. You can still connect for this session."
+            Logger.shared.warn("Security", "Failed to save Discord token to Keychain (OSStatus \(status)); keeping it for this session only")
+            return false
+        }
+
+        tokenSaveError = nil
+        Logger.shared.success("Security", "Discord token saved securely to Keychain")
+        return true
     }
 
     func connect() {
@@ -118,6 +142,34 @@ final class RPCController {
         handleTrackUpdate(musicMonitor.currentTrack)
     }
 
+    /// Coalesces rapid setting edits (for example typing an Application ID) into a
+    /// single presence refresh so the new value takes effect without waiting for
+    /// the next track change.
+    func schedulePresenceRefresh(after delay: Double = 0.6) {
+        presenceDebounceTask?.cancel()
+        presenceDebounceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.pushCurrentPresence()
+        }
+    }
+
+    var isApplicationIDValid: Bool {
+        let raw = settings.applicationID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return true }
+        return normalizeApplicationID(raw) != nil
+    }
+
+    private var validApplicationID: String? {
+        normalizeApplicationID(settings.applicationID)
+    }
+
+    private func normalizeApplicationID(_ raw: String) -> String? {
+        let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (16...21).contains(id.count), id.allSatisfy(\.isNumber) else { return nil }
+        return id
+    }
+
     private func handleTrackUpdate(_ track: TrackInfo?) {
         presenceTask?.cancel()
 
@@ -147,14 +199,21 @@ final class RPCController {
                 return
             }
 
+            let appID = self.validApplicationID
+            let rawAppID = self.settings.applicationID.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rawAppID.isEmpty && appID == nil && self.lastWarnedApplicationID != rawAppID {
+                self.lastWarnedApplicationID = rawAppID
+                Logger.shared.warn("Artwork", "Ignoring invalid Discord Application ID \"\(rawAppID)\" — it should be the numeric ID from the Developer Portal")
+            }
+
             var largeImageKey: String?
             if self.settings.showAlbumArtwork,
                let artURL,
-               !self.settings.applicationID.isEmpty,
+               let appID,
                !self.tokenCache.isEmpty {
                 largeImageKey = await self.artworkService.resolveDiscordExternalAsset(
                     imageURL: artURL,
-                    applicationID: self.settings.applicationID,
+                    applicationID: appID,
                     token: self.tokenCache
                 )
             }
@@ -168,7 +227,7 @@ final class RPCController {
             let payload = DiscordPresencePayload(
                 status: self.settings.discordStatus.rawValue,
                 afk: self.settings.keepMobileNotifications,
-                applicationID: self.settings.applicationID.isEmpty ? nil : self.settings.applicationID,
+                applicationID: appID,
                 name: self.settings.resolvedPresenceName(for: track),
                 details: track.title,
                 state: self.settings.resolvedState(for: track),

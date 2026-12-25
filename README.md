@@ -11,7 +11,7 @@
   Rich Presence (RPC) client for iOS.
 </p>
 
-A lightweight, native iOS 18+ SwiftUI app that displays your currently playing Apple Music track as a Listening Rich Presence status on Discord — with no paid Apple Developer account or paid provisioning profiles required.
+A lightweight, native iOS 18+ SwiftUI app that displays your currently playing Apple Music track as a Listening Rich Presence status on Discord
 
 > ### Note for Civilbreak63501
 > logo is a placeholder until mr singh (hopefully) cooks.
@@ -22,5 +22,4 @@ A lightweight, native iOS 18+ SwiftUI app that displays your currently playing A
 - **Direct Discord Gateway v10 WebSocket** (`URLSessionWebSocketTask`) with jittered heartbeats, automatic reconnect backoff, live progress timestamps, and clean disconnect clearing.
 - **Background keep-alive** using a silent, zero-volume `AVAudioEngine` loop with `.mixWithOthers` so your Discord status keeps updating after locking your iPhone without interrupting music.
 - **Secure Keychain storage** — your Discord token is stored only in the encrypted iOS Keychain, never hardcoded or logged.
-- **Zero paid entitlements** — `iPresence.entitlements` is completely empty (`<dict/>`), so it works with a free Apple ID, SideStore, AltStore, or Sideloadly.
 - **Live Discord-style preview card**, customizable format settings, and a filterable **Logs** tab.

@@ -5,6 +5,10 @@ on:
     branches: [ main, master, bug-fixes ]
   workflow_dispatch:
 
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-ios:
     runs-on: macos-15
@@ -33,6 +37,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             ONLY_ACTIVE_ARCH=NO \
             build
+
       - name: Verify Info.plist & LaunchScreen in built app
         run: |
           APP="build/DerivedData/Build/Products/Release-iphoneos/iPresence.app"
@@ -43,15 +48,20 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :NSAppleMusicUsageDescription" "$APP/Info.plist"
           test -d "$APP/Base.lproj/LaunchScreen.storyboardc" || test -d "$APP/LaunchScreen.storyboardc"
           echo "LaunchScreen.storyboardc verified!"
+
       - name: Package iPresence.ipa
         run: |
+          rm -rf build/Payload build/iPresence.ipa
           mkdir -p build/Payload
-          cp -r build/DerivedData/Build/Products/Release-iphoneos/iPresence.app build/Payload/
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/iPresence.app build/Payload/
           cd build
-          zip -r iPresence.ipa Payload
+          zip -ry iPresence.ipa Payload
+          ls -lh iPresence.ipa
+
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: iPresence-unsigned-ipa
           path: build/iPresence.ipa
+          if-no-files-found: error
           retention-days: 30

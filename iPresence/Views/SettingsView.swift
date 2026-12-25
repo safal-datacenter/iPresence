@@ -264,7 +264,7 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("Version", value: "1.0.0")
-                    LabeledContent("Target OS", value: "iOS 17+")
+                    LabeledContent("Target OS", value: "iOS 18+")
                     LabeledContent("Provisioning", value: "Free Apple ID / Sideload")
                 }
             }

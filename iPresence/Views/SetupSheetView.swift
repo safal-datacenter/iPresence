@@ -9,7 +9,7 @@ struct SetupSheetView: View {
                 Section("1. Free Provisioning (No Paid Account)") {
                     Label("iPresence uses zero paid entitlements — no Push Notifications, iCloud, or App Groups.", systemImage: "checkmark.seal.fill")
                         .foregroundStyle(.primary)
-                    Text("You can install it on iOS 17+ with a free Apple ID in Xcode, or download the unsigned `.ipa` from GitHub Actions and sideload it with SideStore, AltStore, or Sideloadly.")
+                    Text("You can install it on iOS 18 with a free Apple ID in Xcode, or download the unsigned `.ipa` from GitHub Actions and sideload it with SideStore, AltStore, or Sideloadly.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

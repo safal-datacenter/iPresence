@@ -22,26 +22,36 @@ enum KeychainHelper {
 
     @discardableResult
     static func saveString(_ value: String, account: String) -> Bool {
+        saveStringReportingStatus(value, account: account) == errSecSuccess
+    }
+
+    /// Saves (or deletes, when empty) a Keychain item and returns the raw OSStatus
+    /// so callers can tell the user when the Keychain rejected the write instead of
+    /// silently pretending the value was stored.
+    @discardableResult
+    static func saveStringReportingStatus(_ value: String, account: String) -> OSStatus {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return deleteString(account: account)
+            return deleteString(account: account) ? errSecSuccess : errSecIO
         }
-        guard let data = trimmed.data(using: .utf8) else { return false }
+        guard let data = trimmed.data(using: .utf8) else { return errSecParam }
 
-        let baseQuery: [String: Any] = [
+        let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
+        // Update in place when the item already exists so a failed write never
+        // destroys a previously saved credential.
+        let updateAttributes: [String: Any] = [kSecValueData as String: data]
+        let updateStatus = SecItemUpdate(query as CFDictionary, updateAttributes as CFDictionary)
+        if updateStatus == errSecSuccess { return errSecSuccess }
+        if updateStatus != errSecItemNotFound { return updateStatus }
 
-        SecItemDelete(baseQuery as CFDictionary)
-
-        var addQuery = baseQuery
+        var addQuery = query
         addQuery[kSecValueData as String] = data
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-
-        let status = SecItemAdd(addQuery as CFDictionary, nil)
-        return status == errSecSuccess
+        return SecItemAdd(addQuery as CFDictionary, nil)
     }
 
     static func loadString(account: String) -> String? {
@@ -78,7 +88,12 @@ enum KeychainHelper {
 
     @discardableResult
     static func saveToken(_ token: String) -> Bool {
-        saveString(sanitizeToken(token), account: tokenAccount)
+        saveTokenReportingStatus(token) == errSecSuccess
+    }
+
+    @discardableResult
+    static func saveTokenReportingStatus(_ token: String) -> OSStatus {
+        saveStringReportingStatus(sanitizeToken(token), account: tokenAccount)
     }
 
     static func loadToken() -> String? {

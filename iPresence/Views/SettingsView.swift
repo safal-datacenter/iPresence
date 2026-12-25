@@ -45,9 +45,12 @@ struct SettingsView: View {
 
                     HStack {
                         Button("Save Token") {
-                            controller.updateToken(tokenDraft)
-                            showSavedConfirmation = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                            if controller.updateToken(tokenDraft) {
+                                showSavedConfirmation = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                    showSavedConfirmation = false
+                                }
+                            } else {
                                 showSavedConfirmation = false
                             }
                         }
@@ -55,7 +58,7 @@ struct SettingsView: View {
 
                         Spacer()
 
-                        if showSavedConfirmation {
+                        if showSavedConfirmation && controller.tokenSaveError == nil {
                             Label("Saved", systemImage: "checkmark.circle.fill")
                                 .font(.caption)
                                 .foregroundStyle(.green)
@@ -63,13 +66,32 @@ struct SettingsView: View {
                             Button("Clear", role: .destructive) {
                                 tokenDraft = ""
                                 controller.updateToken("")
+                                showSavedConfirmation = false
                             }
                             .font(.subheadline)
                         }
                     }
 
+                    if let error = controller.tokenSaveError {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+
                     TextField("Discord Application ID (Optional)", text: $settings.applicationID)
                         .keyboardType(.numberPad)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    if controller.hasSavedToken &&
+                        !controller.gateway.connectionState.isConnected &&
+                        !controller.isActivelyConnecting {
+                        Button {
+                            controller.connect()
+                        } label: {
+                            Label("Connect to Discord", systemImage: "bolt.fill")
+                        }
+                    }
 
                     Button {
                         onOpenSetup()
@@ -79,7 +101,12 @@ struct SettingsView: View {
                 } header: {
                     Text("Discord Account")
                 } footer: {
-                    Text("Stored securely in the iOS Keychain. Adding a Discord Application ID enables automatic album cover art via Discord's external-assets proxy.")
+                    if !controller.isApplicationIDValid {
+                        Text("Application ID should be the numeric ID (17\u{2013}20 digits) from the Discord Developer Portal. Artwork is disabled until it is valid.")
+                            .foregroundStyle(.red)
+                    } else {
+                        Text("Stored securely in the iOS Keychain. Adding a Discord Application ID enables automatic album cover art via Discord's external-assets proxy.")
+                    }
                 }
 
                 Section("Presence Format") {
@@ -119,6 +146,8 @@ struct SettingsView: View {
                 .onChange(of: settings.showTimestamps) { _, _ in controller.pushCurrentPresence() }
                 .onChange(of: settings.showAlbumArtwork) { _, _ in controller.pushCurrentPresence() }
                 .onChange(of: settings.clearWhenPaused) { _, _ in controller.pushCurrentPresence() }
+                .onChange(of: settings.applicationID) { _, _ in controller.schedulePresenceRefresh() }
+                .onChange(of: settings.defaultLargeImageKey) { _, _ in controller.schedulePresenceRefresh() }
 
                 Section {
                     Toggle("Keep Mobile Push Notifications", isOn: $settings.keepMobileNotifications)
@@ -187,7 +216,7 @@ struct SettingsView: View {
                         .disabled(controller.listenBrainz.isValidating || listenBrainzToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 } header: {
-                    Text("Scrobbling — ListenBrainz (Free)")
+                    Text("Scrobbling \u{2014} ListenBrainz (Free)")
                 } footer: {
                     Text("100% free, no API key or paid plan required. Grab your User Token from listenbrainz.org/settings/. You can also link Last.fm inside ListenBrainz settings to mirror scrobbles there automatically.")
                 }
@@ -268,6 +297,7 @@ struct SettingsView: View {
                     LabeledContent("Provisioning", value: "Free Apple ID / Sideload")
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")
             .onAppear {
                 if tokenDraft.isEmpty, let existing = KeychainHelper.loadToken() {

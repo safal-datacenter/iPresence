@@ -11,10 +11,10 @@
   Rich Presence (RPC) client for iOS.
 </p>
 
-A lightweight, native **iOS 18 SwiftUI** app that displays your currently playing **Apple Music** track as a **Listening** Rich Presence status on Discord — with **no paid Apple Developer account or paid provisioning profiles required**.
+A lightweight, native iOS 18+ SwiftUI app that displays your currently playing Apple Music track as a Listening Rich Presence status on Discord — with no paid Apple Developer account or paid provisioning profiles required.
 
-> ### 📝 Note for @civilbreak
-> We're using this logo for now, but **we'll change it later**. This is a placeholder — please don't treat it as final artwork.
+> ### Note for Civilbreak63501
+> logo is a placeholder until mr singh (hopefully) cooks.
 
 ## Features
 - **Apple Music live tracking** via `MediaPlayer` (`MPMusicPlayerController.systemMusicPlayer`) with instant notifications and a lightweight fallback poll.

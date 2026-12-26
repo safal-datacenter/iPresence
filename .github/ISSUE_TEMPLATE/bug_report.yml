@@ -1,0 +1,80 @@
+name: Bug Report
+description: Something isn't working? Let us know so we can fix it.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please share a few details so we can reproduce and fix it quickly.
+        (Never paste passwords, tokens, or personal secrets.)
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the issue in plain words.
+      placeholder: Example: Discord status stopped updating after locking my phone.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Optional steps to trigger the issue.
+      placeholder: |
+        1. Open iPresence and sign in
+        2. Play a song in Apple Music
+        3. Lock the phone for 5 minutes
+    validations:
+      required: false
+
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Which iPhone or iPad are you using?
+      placeholder: Example: iPhone 15, iPad Air (5th gen)
+    validations:
+      required: true
+
+  - type: input
+    id: ios-version
+    attributes:
+      label: iOS / iPadOS Version
+      placeholder: Example: iOS 18.2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How did you install iPresence?
+      options:
+        - SideStore
+        - AltStore
+        - Sideloadly
+        - LiveContainer
+        - TrollStore
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: app-version
+    attributes:
+      label: App Version (optional)
+      description: Found in Settings → About.
+      placeholder: Example: 1.0.0 (1)
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots or Logs (optional)
+      description: You can drag & drop screenshots here, or paste lines from the Logs tab in iPresence.
+      placeholder: Paste logs or drop a screenshot here...
+    validations:
+      required: false

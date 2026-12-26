@@ -60,10 +60,19 @@
 
 ---
 
+## Issues & Suggestions
+
+Found a bug or have an idea? Use one of our quick forms on GitHub:
+
+- [Report a Bug](https://github.com/iPresence-app/iPresence/issues/new?template=bug_report.yml) — tell us what happened and which device/iOS you're on
+- [Suggest a Feature](https://github.com/iPresence-app/iPresence/issues/new?template=feature_request.yml) — share ideas to make iPresence better
+- [Browse All Issues](https://github.com/iPresence-app/iPresence/issues)
+
+---
+
 ## Links
 
 - [Download Releases](https://github.com/iPresence-app/iPresence/releases)
-- [Report a Bug or Suggest a Feature](https://github.com/iPresence-app/iPresence/issues)
 - [GitHub Repository](https://github.com/iPresence-app/iPresence)
 - [SideStore](https://sidestore.io/) · [AltStore](https://altstore.io/) · [Sideloadly](https://sideloadly.io/)
 - [ListenBrainz](https://listenbrainz.org/) · [Libre.fm](https://libre.fm/) · [Last.fm](https://www.last.fm/)
@@ -72,7 +81,7 @@
 
 ## Contact
 
-Need help or have feedback? Message us on Discord or open an issue on GitHub:
+Need help or have feedback? Message us on Discord:
 
 - **n0tishaan** — `@naashiishaan`
 - **CivilBreak63501** — `@civilbreak63501`

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Setup Guide & Downloads
+    url: https://github.com/iPresence-app/iPresence#installation
+    about: Check the README for install steps and common tips.
+  - name: Contact on Discord
+    url: https://github.com/iPresence-app/iPresence#contact
+    about: Reach @naashiishaan or @civilbreak63501 on Discord for quick help.

@@ -370,7 +370,7 @@ final class LastFMService {
         guard let data = UserDefaults.standard.data(forKey: queueDefaultsKey),
               let decoded = try? JSONDecoder().decode([PendingScrobble].self, from: data) else {
             pendingQueue = []
-            pendingQueueCount = 0
+            pendingQueueCount = 0;
             return
         }
         pendingQueue = decoded
@@ -480,7 +480,7 @@ final class LastFMService {
 
         var bodyComponents = URLComponents()
         bodyComponents.queryItems = signed
-            .sorted { $0.key "<" $1.key }
+            .sorted { $0.key < $1.key }
             .map { URLQueryItem(name: $0.key, value: $0.value) }
 
         guard let encodedBody = bodyComponents.percentEncodedQuery?

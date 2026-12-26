@@ -2,84 +2,168 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(RPCController.self) private var controller
+    @Environment(\.openURL) private var openURL
     let onOpenSetup: () -> Void
 
     @State private var tokenDraft: String = ""
     @State private var showToken = false
     @State private var showSavedConfirmation = false
 
+    @State private var webhookDraft: String = ""
+    @State private var showWebhook = false
+    @State private var showWebhookSaved = false
+
     @State private var lastFMAPIKey = ""
     @State private var lastFMSecret = ""
     @State private var lastFMUser = ""
     @State private var lastFMPassword = ""
+    @State private var showLegacyLastFMAuth = false
     @State private var listenBrainzToken = ""
 
     var body: some View {
         @Bindable var settings = controller.settings
+        @Bindable var lastFM = controller.lastFM
 
         NavigationStack {
             Form {
                 Section {
-                    HStack {
-                        Group {
-                            if showToken {
-                                TextField("Paste Discord token", text: $tokenDraft)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                            } else {
-                                SecureField("Paste Discord token", text: $tokenDraft)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                            }
+                    Picker("Connection Mode", selection: Binding(
+                        get: { controller.settings.discordConnectionMode },
+                        set: { controller.switchConnectionMode(to: $0) }
+                    )) {
+                        ForEach(DiscordConnectionMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
                         }
-                        .font(.subheadline.monospaced())
-
-                        Button {
-                            showToken.toggle()
-                        } label: {
-                            Image(systemName: showToken ? "eye.slash" : "eye")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
                     }
 
-                    HStack {
-                        Button("Save Token") {
-                            controller.updateToken(tokenDraft)
-                            showSavedConfirmation = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                                showSavedConfirmation = false
+                    if settings.discordConnectionMode == .webhook {
+                        HStack {
+                            Group {
+                                if showWebhook {
+                                    TextField("https://discord.com/api/webhooks/…", text: $webhookDraft)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                } else {
+                                    SecureField("https://discord.com/api/webhooks/…", text: $webhookDraft)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                }
                             }
+                            .font(.subheadline.monospaced())
+
+                            Button {
+                                showWebhook.toggle()
+                            } label: {
+                                Image(systemName: showWebhook ? "eye.slash" : "eye")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .disabled(tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-                        Spacer()
-
-                        if showSavedConfirmation {
-                            Label("Saved", systemImage: "checkmark.circle.fill")
+                        if let error = controller.webhook.lastError {
+                            Text(error)
                                 .font(.caption)
-                                .foregroundStyle(.green)
-                        } else if controller.hasSavedToken {
-                            Button("Clear", role: .destructive) {
-                                tokenDraft = ""
-                                controller.updateToken("")
-                            }
-                            .font(.subheadline)
+                                .foregroundStyle(.red)
                         }
-                    }
 
-                    TextField("Discord Application ID (Optional)", text: $settings.applicationID)
-                        .keyboardType(.numberPad)
+                        HStack {
+                            Button("Save Webhook URL") {
+                                if controller.webhook.saveWebhookURL(webhookDraft) {
+                                    showWebhookSaved = true
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                        showWebhookSaved = false
+                                    }
+                                }
+                            }
+                            .disabled(webhookDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                            Spacer()
+
+                            if showWebhookSaved {
+                                Label("Saved", systemImage: "checkmark.circle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.green)
+                            } else if controller.webhook.hasSavedWebhook {
+                                Button("Clear", role: .destructive) {
+                                    webhookDraft = ""
+                                    controller.webhook.saveWebhookURL("")
+                                }
+                                .font(.subheadline)
+                            }
+                        }
+
+                        if controller.webhook.hasSavedWebhook {
+                            Button("Start Fresh Embed Message") {
+                                controller.webhook.resetMessageThread()
+                                controller.pushCurrentPresence()
+                            }
+                        }
+                    } else {
+                        HStack {
+                            Group {
+                                if showToken {
+                                    TextField("Paste Discord token", text: $tokenDraft)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                } else {
+                                    SecureField("Paste Discord token", text: $tokenDraft)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                }
+                            }
+                            .font(.subheadline.monospaced())
+
+                            Button {
+                                showToken.toggle()
+                            } label: {
+                                Image(systemName: showToken ? "eye.slash" : "eye")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        HStack {
+                            Button("Save Token") {
+                                controller.updateToken(tokenDraft)
+                                showSavedConfirmation = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                    showSavedConfirmation = false
+                                }
+                            }
+                            .disabled(tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                            Spacer()
+
+                            if showSavedConfirmation {
+                                Label("Saved", systemImage: "checkmark.circle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.green)
+                            } else if controller.hasSavedToken {
+                                Button("Clear", role: .destructive) {
+                                    tokenDraft = ""
+                                    controller.updateToken("")
+                                }
+                                .font(.subheadline)
+                            }
+                        }
+
+                        TextField("Discord Application ID (Optional)", text: $settings.applicationID)
+                            .keyboardType(.numberPad)
+                    }
 
                     Button {
                         onOpenSetup()
                     } label: {
-                        Label("How to find your token & App ID", systemImage: "info.circle")
+                        Label(settings.discordConnectionMode == .webhook ? "How to create a Discord Webhook" : "How to find your token & App ID", systemImage: "info.circle")
                     }
                 } header: {
-                    Text("Discord Account")
+                    Text("Discord Connection")
                 } footer: {
-                    Text("Stored securely in the iOS Keychain. Adding a Discord Application ID enables automatic album cover art via Discord's external-assets proxy.")
+                    if settings.discordConnectionMode == .webhook {
+                        Text("100% ToS-compliant and requires no personal user token. iPresence edits a single Now Playing embed in your chosen channel instead of spamming new messages.")
+                    } else {
+                        Text("Stored securely in the iOS Keychain. Adding a Discord Application ID enables automatic album cover art via Discord's external-assets proxy.")
+                    }
                 }
 
                 Section("Presence Format") {
@@ -99,9 +183,11 @@ struct SettingsView: View {
                         }
                     }
 
-                    Picker("Account Status", selection: $settings.discordStatus) {
-                        ForEach(DiscordUserStatus.allCases) { status in
-                            Text(status.displayName).tag(status)
+                    if settings.discordConnectionMode == .gateway {
+                        Picker("Account Status", selection: $settings.discordStatus) {
+                            ForEach(DiscordUserStatus.allCases) { status in
+                                Text(status.displayName).tag(status)
+                            }
                         }
                     }
 
@@ -109,9 +195,11 @@ struct SettingsView: View {
                     Toggle("Fetch Album Artwork", isOn: $settings.showAlbumArtwork)
                     Toggle("Clear When Paused", isOn: $settings.clearWhenPaused)
 
-                    TextField("Fallback Asset Key (Optional)", text: $settings.defaultLargeImageKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    if settings.discordConnectionMode == .gateway {
+                        TextField("Fallback Asset Key (Optional)", text: $settings.defaultLargeImageKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
                 }
                 .onChange(of: settings.presenceNameStyle) { _, _ in controller.pushCurrentPresence() }
                 .onChange(of: settings.stateFormatStyle) { _, _ in controller.pushCurrentPresence() }
@@ -121,10 +209,12 @@ struct SettingsView: View {
                 .onChange(of: settings.clearWhenPaused) { _, _ in controller.pushCurrentPresence() }
 
                 Section {
-                    Toggle("Keep Mobile Push Notifications", isOn: $settings.keepMobileNotifications)
-                        .onChange(of: settings.keepMobileNotifications) { _, _ in
-                            controller.pushCurrentPresence()
-                        }
+                    if settings.discordConnectionMode == .gateway {
+                        Toggle("Keep Mobile Push Notifications", isOn: $settings.keepMobileNotifications)
+                            .onChange(of: settings.keepMobileNotifications) { _, _ in
+                                controller.pushCurrentPresence()
+                            }
+                    }
 
                     Toggle("Background Keep-Alive", isOn: $settings.keepAliveEnabled)
                         .onChange(of: settings.keepAliveEnabled) { _, _ in
@@ -139,7 +229,11 @@ struct SettingsView: View {
                 } header: {
                     Text("Background & Reliability")
                 } footer: {
-                    Text("Keep Mobile Push Notifications sends afk: true so Discord keeps delivering phone alerts while your Rich Presence stays visible. Tip: setting Account Status to Idle makes push notifications even more reliable. Background Keep-Alive uses a silent audio loop mixed with Apple Music (.mixWithOthers).")
+                    if settings.discordConnectionMode == .gateway {
+                        Text("Keep Mobile Push Notifications sends afk: true so Discord keeps delivering phone alerts while your Rich Presence stays visible. Tip: setting Account Status to Idle makes push notifications even more reliable. Background Keep-Alive uses a silent audio loop mixed with Apple Music (.mixWithOthers).")
+                    } else {
+                        Text("Background Keep-Alive uses a silent audio loop mixed with Apple Music (.mixWithOthers) so track changes keep updating while your phone is locked.")
+                    }
                 }
 
                 Section {
@@ -193,7 +287,14 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Enable Last.fm Scrobbling", isOn: $settings.lastFMEnabled)
+                    Toggle("Enable \(controller.lastFM.activeEndpoint.rawValue) Scrobbling", isOn: $settings.lastFMEnabled)
+
+                    Picker("Service", selection: $lastFM.activeEndpoint) {
+                        ForEach(ScrobbleEndpoint.allCases) { endpoint in
+                            Text(endpoint.rawValue).tag(endpoint)
+                        }
+                    }
+                    .disabled(controller.lastFM.isSignedIn)
 
                     if controller.lastFM.isSignedIn {
                         LabeledContent("Account", value: controller.lastFM.username.isEmpty ? "Connected" : "@\(controller.lastFM.username)")
@@ -204,7 +305,7 @@ struct SettingsView: View {
                         if let lastTitle = controller.lastFM.lastScrobbledTrackTitle {
                             LabeledContent("Last Scrobbled", value: lastTitle)
                         }
-                        Button("Sign Out of Last.fm", role: .destructive) {
+                        Button("Sign Out", role: .destructive) {
                             controller.lastFM.signOut()
                             settings.lastFMUsername = ""
                         }
@@ -219,14 +320,6 @@ struct SettingsView: View {
                             .autocorrectionDisabled()
                             .font(.subheadline.monospaced())
 
-                        TextField("Last.fm Username", text: $lastFMUser)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-
-                        SecureField("Last.fm Password", text: $lastFMPassword)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-
                         if let error = controller.lastFM.lastError {
                             Text(error)
                                 .font(.caption)
@@ -235,31 +328,67 @@ struct SettingsView: View {
 
                         Button {
                             Task {
-                                let ok = await controller.lastFM.signIn(
-                                    apiKey: lastFMAPIKey,
-                                    sharedSecret: lastFMSecret,
-                                    username: lastFMUser,
-                                    password: lastFMPassword
-                                )
-                                if ok {
-                                    settings.lastFMUsername = controller.lastFM.username
-                                    settings.lastFMEnabled = true
-                                    lastFMPassword = ""
+                                if let authURL = await controller.lastFM.beginWebAuth(apiKey: lastFMAPIKey, sharedSecret: lastFMSecret) {
+                                    openURL(authURL)
                                 }
                             }
                         } label: {
                             if controller.lastFM.isAuthenticating {
                                 ProgressView()
                             } else {
-                                Text("Sign In to Last.fm")
+                                Label("Open Authorization Page", systemImage: "safari")
                             }
                         }
-                        .disabled(controller.lastFM.isAuthenticating)
+                        .disabled(controller.lastFM.isAuthenticating || lastFMAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || lastFMSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                        if controller.lastFM.pendingWebAuthToken != nil {
+                            Button {
+                                Task {
+                                    let ok = await controller.lastFM.completeWebAuth()
+                                    if ok {
+                                        settings.lastFMUsername = controller.lastFM.username
+                                        settings.lastFMEnabled = true
+                                    }
+                                }
+                            } label: {
+                                Label("Complete Sign-In", systemImage: "checkmark.circle")
+                            }
+                            .disabled(controller.lastFM.isAuthenticating)
+                        }
+
+                        DisclosureGroup("Password Sign-In (Legacy)", isExpanded: $showLegacyLastFMAuth) {
+                            TextField("Username", text: $lastFMUser)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+
+                            SecureField("Password", text: $lastFMPassword)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+
+                            Button {
+                                Task {
+                                    let ok = await controller.lastFM.signIn(
+                                        apiKey: lastFMAPIKey,
+                                        sharedSecret: lastFMSecret,
+                                        username: lastFMUser,
+                                        password: lastFMPassword
+                                    )
+                                    if ok {
+                                        settings.lastFMUsername = controller.lastFM.username
+                                        settings.lastFMEnabled = true
+                                        lastFMPassword = ""
+                                    }
+                                }
+                            } label: {
+                                Text("Sign In with Password")
+                            }
+                            .disabled(controller.lastFM.isAuthenticating)
+                        }
                     }
                 } header: {
-                    Text("Last.fm Scrobbling (Requires API Key / Pro)")
+                    Text("Scrobbling — Last.fm / Libre.fm")
                 } footer: {
-                    Text("Optional if you already have a Last.fm API Key and Shared Secret (new keys currently require Last.fm Pro). Your password is sent once to obtain a session key and is never stored.")
+                    Text("Libre.fm is always free. On Last.fm, free listener accounts can still scrobble and existing API keys stay active, while creating a new API key requires Pro (as of Dec 2026). Web Auth approves access in your browser without entering your password.")
                 }
 
                 Section("About") {
@@ -272,6 +401,9 @@ struct SettingsView: View {
             .onAppear {
                 if tokenDraft.isEmpty, let existing = KeychainHelper.loadToken() {
                     tokenDraft = existing
+                }
+                if webhookDraft.isEmpty, let existingWebhook = KeychainHelper.loadString(account: KeychainHelper.discordWebhookURLAccount) {
+                    webhookDraft = existingWebhook
                 }
                 if lastFMAPIKey.isEmpty, let key = KeychainHelper.loadString(account: KeychainHelper.lastFMAPIKeyAccount) {
                     lastFMAPIKey = key

@@ -28,6 +28,7 @@ struct TrackInfo: Equatable, Sendable {
     let status: PlaybackStatus
     let capturedAt: Date
     var artworkURL: URL?
+    var animatedArtworkURL: URL?
 
     var cacheKey: String {
         if !playbackStoreID.isEmpty && playbackStoreID != "0" {

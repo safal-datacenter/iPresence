@@ -3,22 +3,12 @@ import Security
 
 enum KeychainHelper {
     private static let service = "com.ipresence.app.credentials"
-    private static let tokenAccount = "discord_token"
+    static let discordOAuthAccessTokenAccount = "discord_oauth_access_token"
+    static let discordOAuthRefreshTokenAccount = "discord_oauth_refresh_token"
     static let lastFMAPIKeyAccount = "lastfm_api_key"
     static let lastFMSecretAccount = "lastfm_shared_secret"
     static let lastFMSessionKeyAccount = "lastfm_session_key"
     static let listenBrainzTokenAccount = "listenbrainz_user_token"
-
-    static func sanitizeToken(_ raw: String) -> String {
-        var cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleaned.hasPrefix("\"") && cleaned.hasSuffix("\"") && cleaned.count >= 2 {
-            cleaned = String(cleaned.dropFirst().dropLast())
-        }
-        if cleaned.hasPrefix("'") && cleaned.hasSuffix("'") && cleaned.count >= 2 {
-            cleaned = String(cleaned.dropFirst().dropLast())
-        }
-        return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
 
     @discardableResult
     static func saveString(_ value: String, account: String) -> Bool {
@@ -26,7 +16,9 @@ enum KeychainHelper {
         guard !trimmed.isEmpty else {
             return deleteString(account: account)
         }
-        guard let data = trimmed.data(using: .utf8) else { return false }
+        guard let data = trimmed.data(using: .utf8) else {
+            return false
+        }
 
         let baseQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -74,19 +66,9 @@ enum KeychainHelper {
         return status == errSecSuccess || status == errSecItemNotFound
     }
 
-    // MARK: - Discord Token
-
-    @discardableResult
-    static func saveToken(_ token: String) -> Bool {
-        saveString(sanitizeToken(token), account: tokenAccount)
-    }
-
-    static func loadToken() -> String? {
-        loadString(account: tokenAccount)
-    }
-
-    @discardableResult
-    static func deleteToken() -> Bool {
-        deleteString(account: tokenAccount)
+    /// Removes legacy Gateway token & Webhook URL items from older builds.
+    static func purgeLegacyDiscordCredentials() {
+        deleteString(account: "discord_token")
+        deleteString(account: "discord_webhook_url")
     }
 }

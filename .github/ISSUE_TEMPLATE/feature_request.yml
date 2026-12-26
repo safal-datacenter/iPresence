@@ -1,0 +1,33 @@
+name: Feature Suggestion
+description: Have an idea to make iPresence better? Share it here!
+title: "[Suggestion]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We'd love to hear your ideas! No technical details needed — just tell us what you'd like to see.
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like added or improved?
+      placeholder: Example: Add a home screen widget showing the current song.
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would this be helpful?
+      placeholder: Tell us how you'd use it or what problem it solves.
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else? (optional)
+      description: Examples, screenshots, or extra thoughts.
+    validations:
+      required: false

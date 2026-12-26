@@ -1,12 +1,11 @@
 import Foundation
-import Observation
+import Combine
 
-@Observable
 @MainActor
-final class Logger {
+final class Logger: ObservableObject {
     static let shared = Logger()
 
-    private(set) var entries: [LogEntry] = []
+    @Published private(set) var entries: [LogEntry] = []
     private let maxEntries = 200
 
     private init() {}

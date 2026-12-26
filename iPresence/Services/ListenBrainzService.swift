@@ -1,18 +1,17 @@
 import Foundation
-import Observation
+import Combine
 
 /// Free, open-source scrobbling via ListenBrainz (`api.listenbrainz.org`).
 /// Requires only a free user token — no API key, shared secret, or paid plan.
-@Observable
 @MainActor
-final class ListenBrainzService {
-    private(set) var hasToken = false
-    private(set) var verifiedUsername: String?
-    private(set) var isValidating = false
-    private(set) var lastError: String?
-    private(set) var sessionListenCount = 0
-    private(set) var pendingQueueCount = 0
-    private(set) var lastSubmittedTitle: String?
+final class ListenBrainzService: ObservableObject {
+    @Published private(set) var hasToken = false
+    @Published private(set) var verifiedUsername: String?
+    @Published private(set) var isValidating = false
+    @Published private(set) var lastError: String?
+    @Published private(set) var sessionListenCount = 0
+    @Published private(set) var pendingQueueCount = 0
+    @Published private(set) var lastSubmittedTitle: String?
 
     private let submitURL = URL(string: "https://api.listenbrainz.org/1/submit-listens")!
     private let validateURL = URL(string: "https://api.listenbrainz.org/1/validate-token")!

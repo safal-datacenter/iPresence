@@ -1,16 +1,17 @@
 import SwiftUI
 
 struct LogsView: View {
+    @ObservedObject private var logger = Logger.shared
     @State private var selectedLevel: LogLevel?
     @State private var copied = false
 
     private var filteredEntries: [LogEntry] {
-        guard let selectedLevel else { return Logger.shared.entries }
-        return Logger.shared.entries.filter { $0.level == selectedLevel }
+        guard let selectedLevel else { return logger.entries }
+        return logger.entries.filter { $0.level == selectedLevel }
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             VStack(spacing: 0) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -27,11 +28,19 @@ struct LogsView: View {
                 Divider()
 
                 if filteredEntries.isEmpty {
-                    ContentUnavailableView(
-                        "No Logs Yet",
-                        systemImage: "text.alignleft",
-                        description: Text("Connection events, track updates, and diagnostics will appear here.")
-                    )
+                    VStack(spacing: 10) {
+                        Image(systemName: "text.alignleft")
+                            .font(.system(size: 40))
+                            .foregroundStyle(.secondary)
+                        Text("No Logs Yet")
+                            .font(.headline)
+                        Text("Connection events, track updates, and diagnostics will appear here.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List(filteredEntries) { entry in
                         HStack(alignment: .top, spacing: 10) {
@@ -62,9 +71,9 @@ struct LogsView: View {
             }
             .navigationTitle("Logs")
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button {
-                        UIPasteboard.general.string = Logger.shared.exportText()
+                        UIPasteboard.general.string = logger.exportText()
                         copied = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                             copied = false
@@ -72,17 +81,18 @@ struct LogsView: View {
                     } label: {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
                     }
-                    .disabled(Logger.shared.entries.isEmpty)
+                    .disabled(logger.entries.isEmpty)
 
                     Button(role: .destructive) {
-                        Logger.shared.clear()
+                        logger.clear()
                     } label: {
                         Image(systemName: "trash")
                     }
-                    .disabled(Logger.shared.entries.isEmpty)
+                    .disabled(logger.entries.isEmpty)
                 }
             }
         }
+        .navigationViewStyle(.stack)
     }
 
     private func filterChip(title: String, level: LogLevel?) -> some View {

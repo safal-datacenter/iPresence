@@ -1,8 +1,29 @@
 import CryptoKit
 import Foundation
-import Observation
+import Combine
 
-struct PendingScrobble: Sendable {
+enum ScrobbleEndpoint: String, CaseIterable, Identifiable, Sendable {
+    case lastFM = "Last.fm"
+    case libreFM = "Libre.fm (Free)"
+
+    var id: String { rawValue }
+
+    var apiURL: URL {
+        switch self {
+        case .lastFM: return URL(string: "https://ws.audioscrobbler.com/2.0/")!
+        case .libreFM: return URL(string: "https://libre.fm/2.0/")!
+        }
+    }
+
+    var webAuthBaseURL: String {
+        switch self {
+        case .lastFM: return "https://www.last.fm/api/auth/"
+        case .libreFM: return "https://libre.fm/api/auth/"
+        }
+    }
+}
+
+struct PendingScrobble: Sendable, Codable {
     let artist: String
     let track: String
     let album: String
@@ -10,18 +31,22 @@ struct PendingScrobble: Sendable {
     let startedAt: Int
 }
 
-@Observable
 @MainActor
-final class LastFMService {
-    private(set) var isSignedIn = false
-    private(set) var username: String = ""
-    private(set) var isAuthenticating = false
-    private(set) var lastError: String?
-    private(set) var sessionScrobbleCount = 0
-    private(set) var pendingQueueCount = 0
-    private(set) var lastScrobbledTrackTitle: String?
+final class LastFMService: ObservableObject {
+    @Published private(set) var isSignedIn = false
+    @Published private(set) var username: String = ""
+    @Published private(set) var isAuthenticating = false
+    @Published private(set) var lastError: String?
+    @Published private(set) var sessionScrobbleCount = 0
+    @Published private(set) var pendingQueueCount = 0
+    @Published private(set) var lastScrobbledTrackTitle: String?
+    @Published private(set) var pendingWebAuthToken: String?
+    @Published var activeEndpoint: ScrobbleEndpoint = .lastFM {
+        didSet { UserDefaults.standard.set(activeEndpoint.rawValue, forKey: endpointDefaultsKey) }
+    }
 
-    private let endpoint = URL(string: "https://ws.audioscrobbler.com/2.0/")!
+    private let queueDefaultsKey = "lastfm_pending_scrobbles_v1"
+    private let endpointDefaultsKey = "lastfm_endpoint_v1"
 
     private var apiKey: String = ""
     private var sharedSecret: String = ""
@@ -37,14 +62,20 @@ final class LastFMService {
     private var didScrobbleCurrent = false
     private var activeTrackSnapshot: TrackInfo?
     private var pendingQueue: [PendingScrobble] = []
-    private let maxQueueSize = 50
+    private let maxQueueSize = 100
 
-    private struct MobileSessionResponse: Decodable {
+    private struct SessionResponse: Decodable {
         struct Session: Decodable {
             let name: String
             let key: String
         }
         let session: Session?
+        let error: Int?
+        let message: String?
+    }
+
+    private struct TokenResponse: Decodable {
+        let token: String?
         let error: Int?
         let message: String?
     }
@@ -59,6 +90,13 @@ final class LastFMService {
         sharedSecret = KeychainHelper.loadString(account: KeychainHelper.lastFMSecretAccount) ?? ""
         sessionKey = KeychainHelper.loadString(account: KeychainHelper.lastFMSessionKeyAccount) ?? ""
         isSignedIn = !apiKey.isEmpty && !sharedSecret.isEmpty && !sessionKey.isEmpty
+
+        if let savedEndpoint = UserDefaults.standard.string(forKey: endpointDefaultsKey),
+           let parsed = ScrobbleEndpoint(rawValue: savedEndpoint) {
+            activeEndpoint = parsed
+        }
+
+        loadPendingQueue()
     }
 
     func restoreUsername(_ savedUsername: String) {
@@ -66,6 +104,105 @@ final class LastFMService {
             username = savedUsername
         }
     }
+
+    // MARK: - Web Auth (Recommended — no password needed)
+
+    func beginWebAuth(apiKey rawKey: String, sharedSecret rawSecret: String) async -> URL? {
+        let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = rawSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !key.isEmpty, !secret.isEmpty else {
+            lastError = "Enter your API Key and Shared Secret first."
+            return nil
+        }
+
+        isAuthenticating = true
+        lastError = nil
+        defer { isAuthenticating = false }
+
+        let params: [String: String] = [
+            "method": "auth.getToken",
+            "api_key": key
+        ]
+
+        guard let data = await sendSignedPost(params: params, sharedSecret: secret) else {
+            return nil
+        }
+
+        do {
+            let decoded = try JSONDecoder().decode(TokenResponse.self, from: data)
+            guard let token = decoded.token, !token.isEmpty else {
+                lastError = decoded.message ?? "Could not request auth token (code \(decoded.error ?? -1))."
+                Logger.shared.error("Last.fm", lastError ?? "auth.getToken failed")
+                return nil
+            }
+
+            KeychainHelper.saveString(key, account: KeychainHelper.lastFMAPIKeyAccount)
+            KeychainHelper.saveString(secret, account: KeychainHelper.lastFMSecretAccount)
+            apiKey = key
+            sharedSecret = secret
+            pendingWebAuthToken = token
+
+            var components = URLComponents(string: activeEndpoint.webAuthBaseURL)
+            components?.queryItems = [
+                URLQueryItem(name: "api_key", value: key),
+                URLQueryItem(name: "token", value: token)
+            ]
+            Logger.shared.info("Last.fm", "Opened browser authorization for \(activeEndpoint.rawValue)")
+            return components?.url
+        } catch {
+            lastError = "Unexpected response from \(activeEndpoint.rawValue)."
+            Logger.shared.error("Last.fm", "auth.getToken decode failed: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    func completeWebAuth() async -> Bool {
+        guard let token = pendingWebAuthToken, !token.isEmpty,
+              !apiKey.isEmpty, !sharedSecret.isEmpty else {
+            lastError = "Start browser authorization first."
+            return false
+        }
+
+        isAuthenticating = true
+        lastError = nil
+        defer { isAuthenticating = false }
+
+        let params: [String: String] = [
+            "method": "auth.getSession",
+            "api_key": apiKey,
+            "token": token
+        ]
+
+        guard let data = await sendSignedPost(params: params, sharedSecret: sharedSecret) else {
+            return false
+        }
+
+        do {
+            let decoded = try JSONDecoder().decode(SessionResponse.self, from: data)
+            if let session = decoded.session {
+                KeychainHelper.saveString(session.key, account: KeychainHelper.lastFMSessionKeyAccount)
+                sessionKey = session.key
+                username = session.name
+                isSignedIn = true
+                pendingWebAuthToken = nil
+                lastError = nil
+                Logger.shared.success("Last.fm", "Authorized via Web Auth as \(session.name)")
+                return true
+            } else {
+                let message = decoded.message ?? "Please approve access in your browser first, then tap Complete."
+                lastError = message
+                Logger.shared.warn("Last.fm", message)
+                return false
+            }
+        } catch {
+            lastError = "Unexpected response from \(activeEndpoint.rawValue)."
+            Logger.shared.error("Last.fm", "auth.getSession decode failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    // MARK: - Legacy Mobile Session Sign-In
 
     func signIn(
         apiKey rawKey: String,
@@ -98,7 +235,7 @@ final class LastFMService {
         }
 
         do {
-            let decoded = try JSONDecoder().decode(MobileSessionResponse.self, from: data)
+            let decoded = try JSONDecoder().decode(SessionResponse.self, from: data)
             if let session = decoded.session {
                 KeychainHelper.saveString(key, account: KeychainHelper.lastFMAPIKeyAccount)
                 KeychainHelper.saveString(secret, account: KeychainHelper.lastFMSecretAccount)
@@ -109,18 +246,19 @@ final class LastFMService {
                 sessionKey = session.key
                 username = session.name
                 isSignedIn = true
+                pendingWebAuthToken = nil
                 lastError = nil
 
                 Logger.shared.success("Last.fm", "Signed in as \(session.name)")
                 return true
             } else {
-                let message = decoded.message ?? "Last.fm authentication failed (code \(decoded.error ?? -1))."
+                let message = decoded.message ?? "Authentication failed (code \(decoded.error ?? -1))."
                 lastError = message
                 Logger.shared.error("Last.fm", message)
                 return false
             }
         } catch {
-            lastError = "Unexpected response from Last.fm."
+            lastError = "Unexpected response from \(activeEndpoint.rawValue)."
             Logger.shared.error("Last.fm", "Decode failed: \(error.localizedDescription)")
             return false
         }
@@ -131,12 +269,15 @@ final class LastFMService {
         sessionKey = ""
         username = ""
         isSignedIn = false
+        pendingWebAuthToken = nil
         lastError = nil
         resetActiveTrack()
         pendingQueue.removeAll()
-        pendingQueueCount = 0
+        savePendingQueue()
         Logger.shared.info("Last.fm", "Signed out")
     }
+
+    // MARK: - Playback Tracking
 
     func handleTrackSnapshot(_ track: TrackInfo?, enabled: Bool) {
         guard enabled, isSignedIn else {
@@ -154,7 +295,6 @@ final class LastFMService {
             return
         }
 
-        // Detect new track or replay from start
         let isNewTrack = activePersistentID != track.persistentID
         let isReplay = !isNewTrack
             && didScrobbleCurrent
@@ -178,7 +318,6 @@ final class LastFMService {
             activeTrackSnapshot = track
         }
 
-        // Send Now Playing when track starts
         if track.status == .playing && !didSendNowPlayingForCurrent && !track.artist.isEmpty && !track.title.isEmpty {
             didSendNowPlayingForCurrent = true
             Task { [weak self] in
@@ -186,7 +325,6 @@ final class LastFMService {
             }
         }
 
-        // Check Last.fm scrobble threshold: >= 30s track, played >= min(duration/2, 240s)
         if !didScrobbleCurrent && track.duration >= 30 && !track.artist.isEmpty && !track.title.isEmpty {
             let threshold = min(track.duration * 0.5, 240.0)
             if activeAccumulatedSeconds >= threshold {
@@ -208,7 +346,6 @@ final class LastFMService {
     private func finalizeTick(now: Date) {
         if lastTickWasPlaying, let last = lastTickDate {
             let delta = now.timeIntervalSince(last)
-            // Ignore huge gaps (e.g. app suspended for hours)
             if delta > 0 && delta < 30 {
                 activeAccumulatedSeconds += delta
             }
@@ -225,6 +362,30 @@ final class LastFMService {
         didScrobbleCurrent = false
         activeTrackSnapshot = nil
     }
+
+    // MARK: - Queue Persistence
+
+    private func loadPendingQueue() {
+        guard let data = UserDefaults.standard.data(forKey: queueDefaultsKey),
+              let decoded = try? JSONDecoder().decode([PendingScrobble].self, from: data) else {
+            pendingQueue = []
+            pendingQueueCount = 0;
+            return
+        }
+        pendingQueue = decoded
+        pendingQueueCount = decoded.count
+    }
+
+    private func savePendingQueue() {
+        pendingQueueCount = pendingQueue.count
+        if pendingQueue.isEmpty {
+            UserDefaults.standard.removeObject(forKey: queueDefaultsKey)
+        } else if let encoded = try? JSONEncoder().encode(pendingQueue) {
+            UserDefaults.standard.set(encoded, forKey: queueDefaultsKey)
+        }
+    }
+
+    // MARK: - API Calls
 
     private func sendNowPlaying(for track: TrackInfo) async {
         var params: [String: String] = [
@@ -257,20 +418,20 @@ final class LastFMService {
         if success {
             sessionScrobbleCount += 1
             lastScrobbledTrackTitle = scrobble.track
-            Logger.shared.success("Last.fm", "Scrobbled: \(scrobble.artist) — \(scrobble.track)")
+            Logger.shared.success("Last.fm", "Scrobbled (\(activeEndpoint.rawValue)): \(scrobble.artist) — \(scrobble.track)")
             await flushPendingQueue()
         } else {
             if pendingQueue.count >= maxQueueSize {
                 pendingQueue.removeFirst()
             }
             pendingQueue.append(scrobble)
-            pendingQueueCount = pendingQueue.count
+            savePendingQueue()
             Logger.shared.warn("Last.fm", "Queued offline scrobble (\(pendingQueue.count) pending): \(scrobble.track)")
         }
     }
 
-    private func flushPendingQueue() async {
-        guard !pendingQueue.isEmpty else { return }
+    func flushPendingQueue() async {
+        guard !pendingQueue.isEmpty, isSignedIn else { return }
         var remaining: [PendingScrobble] = []
         for item in pendingQueue {
             if await postScrobble(item) {
@@ -281,7 +442,7 @@ final class LastFMService {
             }
         }
         pendingQueue = remaining
-        pendingQueueCount = remaining.count
+        savePendingQueue()
     }
 
     private func postScrobble(_ scrobble: PendingScrobble) async -> Bool {
@@ -327,7 +488,7 @@ final class LastFMService {
             return nil
         }
 
-        var request = URLRequest(url: endpoint, timeoutInterval: 10)
+        var request = URLRequest(url: activeEndpoint.apiURL, timeoutInterval: 10)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.setValue("iPresence-iOS/1.0", forHTTPHeaderField: "User-Agent")

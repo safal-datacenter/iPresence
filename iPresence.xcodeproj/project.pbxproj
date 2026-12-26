@@ -11,7 +11,10 @@
 		425E7B10FED900A76C4051F8 /* LogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7739CC7E14E730593615066F /* LogsView.swift */; };
 		4DB456534CA7E0960E5458FB /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7CBF6B8EA787A2F0415D5FC /* AppSettings.swift */; };
 		4EBF788459AFDC0DAD5AEA83 /* ArtworkService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF59B48647EC495A77C24487 /* ArtworkService.swift */; };
-		5454ED7407143F7E90EA2B35 /* DiscordGateway.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1045ED4DBC0A10367331F9FD /* DiscordGateway.swift */; };
+		F1A2B3C4D5E60718293A4B5D /* DiscordSocialSDKService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1F2A3B4C5D60718293A4B5E /* DiscordSocialSDKService.swift */; };
+		AA11BB22CC33DD44EE55FF01 /* DiscordSDKBridge.c in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB22CC33DD44EE55FF02 /* DiscordSDKBridge.c */; settings = {COMPILER_FLAGS = "-fno-modules"; }; };
+		AA11BB22CC33DD44EE55FF05 /* discord_partner_sdk.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA11BB22CC33DD44EE55FF06 /* discord_partner_sdk.xcframework */; };
+		AA11BB22CC33DD44EE55FF07 /* discord_partner_sdk.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = AA11BB22CC33DD44EE55FF06 /* discord_partner_sdk.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		566A2D1DA292F0107507D520 /* RPCController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E65E56141C494DD8F282F95A /* RPCController.swift */; };
 		7017B467FCD66D92A994EDDD /* LogEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9DE6ED7ACCA3E638EE0BEEA /* LogEntry.swift */; };
 		790DF156992DA0C56C788A02 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81FDD716D3D9F6D82D921CDF /* ContentView.swift */; };
@@ -20,7 +23,6 @@
 		86E2784836666F3A544B0296 /* SetupSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5554FA3761C72E9F4C2CD5CB /* SetupSheetView.swift */; };
 		90E49D01D6E54C6C95177AE9 /* ListenBrainzService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4766B9B2F39CC1DA6D8CD176 /* ListenBrainzService.swift */; };
 		A201962480D113E3A0D6FC44 /* iPresenceApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 656DF6CCEA17F2DC80FA6AE8 /* iPresenceApp.swift */; };
-		A8347EFE8C0B59E344E81400 /* DiscordClientProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 245DE14A0817F9543468D215 /* DiscordClientProfile.swift */; };
 		B2CFAD0E2642DE042C8ABCCC /* KeychainHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D975384FFEC9C75748291BA /* KeychainHelper.swift */; };
 		B701CCA13948115A797B4239 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BD4F986B01B90DE8D7982EC5 /* Assets.xcassets */; };
 		C4A8FDCA862DD5B2BE57AB10 /* LastFMService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBBF884263DAD9AAD6897082 /* LastFMService.swift */; };
@@ -32,11 +34,14 @@
 
 /* Begin PBXFileReference section */
 		0B0A3197E02DA880475C6333 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
-		1045ED4DBC0A10367331F9FD /* DiscordGateway.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscordGateway.swift; sourceTree = "<group>"; };
+		E1F2A3B4C5D60718293A4B5E /* DiscordSocialSDKService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscordSocialSDKService.swift; sourceTree = "<group>"; };
+		AA11BB22CC33DD44EE55FF02 /* DiscordSDKBridge.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = DiscordSDKBridge.c; sourceTree = "<group>"; };
+		AA11BB22CC33DD44EE55FF03 /* DiscordSDKBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DiscordSDKBridge.h; sourceTree = "<group>"; };
+		AA11BB22CC33DD44EE55FF04 /* iPresence-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "iPresence-Bridging-Header.h"; sourceTree = "<group>"; };
+		AA11BB22CC33DD44EE55FF06 /* discord_partner_sdk.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = discord_partner_sdk.xcframework; path = Frameworks/discord_partner_sdk.xcframework; sourceTree = "<group>"; };
 		1490A84AE7BA34E28410D3F0 /* Logger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logger.swift; sourceTree = "<group>"; };
-		245DE14A0817F9543468D215 /* DiscordClientProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscordClientProfile.swift; sourceTree = "<group>"; };
 		4766B9B2F39CC1DA6D8CD176 /* ListenBrainzService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenBrainzService.swift; sourceTree = "<group>"; };
-		4CAA658696E9132D0330E069 /* iPresence.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = iPresence.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4CAA658696E9132D0330E069 /* iPresence.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iPresence.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5554FA3761C72E9F4C2CD5CB /* SetupSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupSheetView.swift; sourceTree = "<group>"; };
 		656DF6CCEA17F2DC80FA6AE8 /* iPresenceApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iPresenceApp.swift; sourceTree = "<group>"; };
 		66802457A18E15AEFF8154A7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -62,6 +67,7 @@
 			isa = PBXGroup;
 			children = (
 				782FBFE84ABF685CEF5C986C /* iPresence */,
+				AA11BB22CC33DD44EE55FF06 /* discord_partner_sdk.xcframework */,
 				A756773F4148FBF197B68FB2 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -81,6 +87,7 @@
 			children = (
 				BD4F986B01B90DE8D7982EC5 /* Assets.xcassets */,
 				66802457A18E15AEFF8154A7 /* Info.plist */,
+				AA11BB22CC33DD44EE55FF04 /* iPresence-Bridging-Header.h */,
 				E48C3790246B1EE88C96246D /* iPresence.entitlements */,
 				656DF6CCEA17F2DC80FA6AE8 /* iPresenceApp.swift */,
 				A8EF82964D3AC289D88A3EB1 /* LaunchScreen.storyboard */,
@@ -103,8 +110,9 @@
 			isa = PBXGroup;
 			children = (
 				DF59B48647EC495A77C24487 /* ArtworkService.swift */,
-				245DE14A0817F9543468D215 /* DiscordClientProfile.swift */,
-				1045ED4DBC0A10367331F9FD /* DiscordGateway.swift */,
+				E1F2A3B4C5D60718293A4B5E /* DiscordSocialSDKService.swift */,
+				AA11BB22CC33DD44EE55FF02 /* DiscordSDKBridge.c */,
+				AA11BB22CC33DD44EE55FF03 /* DiscordSDKBridge.h */,
 				74E45430E22C94020BFA0135 /* KeepAliveService.swift */,
 				9D975384FFEC9C75748291BA /* KeychainHelper.swift */,
 				BBBF884263DAD9AAD6897082 /* LastFMService.swift */,
@@ -130,13 +138,40 @@
 		};
 /* End PBXGroup section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		AA11BB22CC33DD44EE55FF09 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				AA11BB22CC33DD44EE55FF07 /* discord_partner_sdk.xcframework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AA11BB22CC33DD44EE55FF08 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA11BB22CC33DD44EE55FF05 /* discord_partner_sdk.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
 /* Begin PBXNativeTarget section */
 		9F784EB60FD105B182705FC6 /* iPresence */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = D7EE95B0D29EA8EF4A44354D /* Build configuration list for PBXNativeTarget "iPresence" */;
 			buildPhases = (
 				CF4BC52C779FDFE8AE8CBB6A /* Sources */,
+				AA11BB22CC33DD44EE55FF08 /* Frameworks */,
 				CEEF5AF7DAD35CF4EB345702 /* Resources */,
+				AA11BB22CC33DD44EE55FF09 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -156,7 +191,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1600;
+				LastUpgradeCheck = 2720;
 				TargetAttributes = {
 					9F784EB60FD105B182705FC6 = {
 						ProvisioningStyle = Automatic;
@@ -202,8 +237,8 @@
 				4DB456534CA7E0960E5458FB /* AppSettings.swift in Sources */,
 				4EBF788459AFDC0DAD5AEA83 /* ArtworkService.swift in Sources */,
 				790DF156992DA0C56C788A02 /* ContentView.swift in Sources */,
-				A8347EFE8C0B59E344E81400 /* DiscordClientProfile.swift in Sources */,
-				5454ED7407143F7E90EA2B35 /* DiscordGateway.swift in Sources */,
+				F1A2B3C4D5E60718293A4B5D /* DiscordSocialSDKService.swift in Sources */,
+				AA11BB22CC33DD44EE55FF01 /* DiscordSDKBridge.c in Sources */,
 				CA3C717375237178D76BD946 /* KeepAliveService.swift in Sources */,
 				B2CFAD0E2642DE042C8ABCCC /* KeychainHelper.swift in Sources */,
 				C4A8FDCA862DD5B2BE57AB10 /* LastFMService.swift in Sources */,
@@ -274,17 +309,18 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.10;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -295,14 +331,21 @@
 				CODE_SIGN_ENTITLEMENTS = iPresence/iPresence.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = R3YX9GFM3S;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = iPresence/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ipresence.app;
+				SWIFT_OBJC_BRIDGING_HEADER = "iPresence/iPresence-Bridging-Header.h";
 				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -315,14 +358,21 @@
 				CODE_SIGN_ENTITLEMENTS = iPresence/iPresence.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = R3YX9GFM3S;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = iPresence/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ipresence.app;
+				SWIFT_OBJC_BRIDGING_HEADER = "iPresence/iPresence-Bridging-Header.h";
 				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -384,18 +434,19 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.10;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};

@@ -134,7 +134,8 @@ final class MusicMonitor {
             artworkURL: currentTrack?.persistentID == pid ? currentTrack?.artworkURL : nil
         )
 
-        if lastArtworkPersistentID != pid {
+        // Retry lazy-loaded Apple Music artwork on subsequent ticks if it was nil on first snapshot.
+        if lastArtworkPersistentID != pid || localArtworkImage == nil {
             lastArtworkPersistentID = pid
             localArtworkImage = item.artwork?.image(at: CGSize(width: 512, height: 512))
         }

@@ -4,6 +4,7 @@ import Security
 enum KeychainHelper {
     private static let service = "com.ipresence.app.credentials"
     private static let tokenAccount = "discord_token"
+    static let discordWebhookURLAccount = "discord_webhook_url"
     static let lastFMAPIKeyAccount = "lastfm_api_key"
     static let lastFMSecretAccount = "lastfm_shared_secret"
     static let lastFMSessionKeyAccount = "lastfm_session_key"
@@ -26,7 +27,9 @@ enum KeychainHelper {
         guard !trimmed.isEmpty else {
             return deleteString(account: account)
         }
-        guard let data = trimmed.data(using: .utf8) else { return false }
+        guard let data = trimmed.data(using: .utf8) else {
+            return false
+        }
 
         let baseQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

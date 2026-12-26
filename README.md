@@ -5,10 +5,7 @@
 <h1 align="center">iPresence</h1>
 
 <p align="center">
-  <img src="assets/images/apple-music-icon.png" alt="Apple Music" height="22" align="absmiddle">
-  &nbsp;&rarr;&nbsp;
-  <img src="assets/images/discord-icon.webp" alt="Discord" height="22" align="absmiddle">
-  &nbsp;<strong>Apple Music Rich Presence for Discord on iPhone &amp; iPad</strong>
+  Show your <img src="assets/images/apple-music-icon.png" alt="Apple Music" height="20" align="absmiddle"> music on <img src="assets/images/discord-icon.webp" alt="Discord" height="20" align="absmiddle"> from your iPhone &amp; iPad.
 </p>
 
 <p align="center">

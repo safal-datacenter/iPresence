@@ -1,6 +1,27 @@
 import Foundation
 import Observation
 
+enum DiscordConnectionMode: String, CaseIterable, Identifiable {
+    case webhook = "webhook"
+    case gateway = "gateway"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .webhook: return "Official Webhook (ToS-Safe)"
+        case .gateway: return "Gateway Presence (Token)"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .webhook: return "Webhook"
+        case .gateway: return "Gateway"
+        }
+    }
+}
+
 enum PresenceNameStyle: String, CaseIterable, Identifiable {
     case appleMusic = "Apple Music"
     case trackTitle = "Track Title"
@@ -40,6 +61,7 @@ final class AppSettings {
     private let defaults = UserDefaults.standard
 
     private enum Keys {
+        static let discordConnectionMode = "discordConnectionMode"
         static let applicationID = "applicationID"
         static let presenceNameStyle = "presenceNameStyle"
         static let customPresenceName = "customPresenceName"
@@ -56,6 +78,12 @@ final class AppSettings {
         static let lastFMEnabled = "lastFMEnabled"
         static let lastFMUsername = "lastFMUsername"
         static let listenBrainzEnabled = "listenBrainzEnabled"
+    }
+
+    /// Choose between official Channel Webhook embeds (100% ToS-compliant, zero user token)
+    /// or direct Discord Gateway Rich Presence (personal user token).
+    var discordConnectionMode: DiscordConnectionMode {
+        didSet { defaults.set(discordConnectionMode.rawValue, forKey: Keys.discordConnectionMode) }
     }
 
     /// Optional Discord Application ID (used for external album artwork proxy + Listening RPC).
@@ -127,6 +155,7 @@ final class AppSettings {
     }
 
     init() {
+        self.discordConnectionMode = DiscordConnectionMode(rawValue: defaults.string(forKey: Keys.discordConnectionMode) ?? "") ?? .gateway
         self.applicationID = defaults.string(forKey: Keys.applicationID) ?? ""
         self.presenceNameStyle = PresenceNameStyle(rawValue: defaults.string(forKey: Keys.presenceNameStyle) ?? "") ?? .appleMusic
         self.customPresenceName = defaults.string(forKey: Keys.customPresenceName) ?? "Apple Music"

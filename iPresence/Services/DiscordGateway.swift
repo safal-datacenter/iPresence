@@ -45,7 +45,7 @@ final class DiscordGateway {
 
     var onReady: (() -> Void)?
 
-    private let gatewayURL = URL(string: "wss://gateway.discord.gg/?v=10&encoding=json")!
+    private let defaultGatewayURL = URL(string: "wss://gateway.discord.gg/?v=10&encoding=json")!
     private var session: URLSession?
     private var webSocketTask: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
@@ -57,6 +57,9 @@ final class DiscordGateway {
     private var defaultStatus = "online"
     private var shouldStayConnected = false
     private var sequenceNumber: Int?
+    private var sessionID: String?
+    private var resumeGatewayURL: URL?
+    private var cachedUserProfile: (username: String, displayName: String, avatarURL: URL?)?
     private var awaitingHeartbeatAck = false
     private var reconnectAttempt = 0
     private var invalidSessionCount = 0
@@ -76,6 +79,7 @@ final class DiscordGateway {
         shouldStayConnected = true
         reconnectAttempt = 0
         invalidSessionCount = 0
+        resetResumeState()
         reconnectTask?.cancel()
         reconnectTask = nil
 
@@ -87,6 +91,7 @@ final class DiscordGateway {
         reconnectTask?.cancel()
         reconnectTask = nil
         tearDownSocket(sendClearPresence: true)
+        resetResumeState()
         connectionState = .disconnected
         Logger.shared.info("Discord", "Disconnected from Discord Gateway")
     }
@@ -156,6 +161,20 @@ final class DiscordGateway {
 
     // MARK: - Socket Lifecycle
 
+    private func resetResumeState() {
+        sessionID = nil
+        resumeGatewayURL = nil
+        sequenceNumber = nil
+        cachedUserProfile = nil
+    }
+
+    private func canResume() -> Bool {
+        guard let sessionID, !sessionID.isEmpty, sequenceNumber != nil else {
+            return false
+        }
+        return true
+    }
+
     private func openSocket(isReconnect: Bool) {
         tearDownSocket(sendClearPresence: false)
 
@@ -170,7 +189,8 @@ final class DiscordGateway {
         let session = URLSession(configuration: config)
         self.session = session
 
-        var request = URLRequest(url: gatewayURL)
+        let targetURL = (isReconnect && canResume()) ? (resumeGatewayURL ?? defaultGatewayURL) : defaultGatewayURL
+        var request = URLRequest(url: targetURL)
         request.setValue(DiscordClientProfile.origin, forHTTPHeaderField: "Origin")
         request.setValue(DiscordClientProfile.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("\(DiscordClientProfile.systemLocale),en;q=0.9", forHTTPHeaderField: "Accept-Language")
@@ -181,7 +201,8 @@ final class DiscordGateway {
         self.webSocketTask = task
         task.resume()
 
-        Logger.shared.info("Discord", isReconnect ? "Reconnecting to Gateway (attempt \(reconnectAttempt))…" : "Connecting to Discord Gateway v10…")
+        let mode = (isReconnect && canResume()) ? "resuming session" : "connecting"
+        Logger.shared.info("Discord", isReconnect ? "Reconnecting (\(mode), attempt \(reconnectAttempt))…" : "Connecting to Discord Gateway v10…")
 
         receiveTask = Task { [weak self] in
             await self?.receiveLoop(for: task)
@@ -255,7 +276,11 @@ final class DiscordGateway {
                 heartbeatIntervalMs = max(5000, interval)
             }
             startHeartbeat(for: task)
-            sendIdentify(on: task)
+            if canResume() {
+                sendResume(on: task)
+            } else {
+                sendIdentify(on: task)
+            }
 
         case 11: // Heartbeat ACK
             awaitingHeartbeatAck = false
@@ -264,26 +289,31 @@ final class DiscordGateway {
             sendHeartbeat(on: task)
 
         case 7: // Reconnect requested by Discord
-            Logger.shared.warn("Discord", "Gateway requested reconnect (OP 7)")
+            Logger.shared.warn("Discord", "Gateway requested reconnect (OP 7) — will attempt RESUME")
             scheduleReconnect(resetAttempt: false)
 
         case 9: // Invalid Session
+            let resumable = (json["d"] as? Bool) ?? false
             invalidSessionCount += 1
-            sequenceNumber = nil
+            if !resumable {
+                resetResumeState()
+            }
             if invalidSessionCount >= 2 {
                 shouldStayConnected = false
                 tearDownSocket(sendClearPresence: false)
                 connectionState = .failed("Discord rejected the session (OP 9). Wait a moment before retrying.")
                 Logger.shared.error("Discord", "Repeated invalid session (OP 9); stopped auto-retry to protect your account")
             } else {
-                Logger.shared.warn("Discord", "Invalid session (OP 9); retrying once…")
-                scheduleReconnect(resetAttempt: false)
+                Logger.shared.warn("Discord", "Invalid session (OP 9, resumable: \(resumable)); retrying after cooldown…")
+                scheduleReconnect(resetAttempt: false, minimumDelay: resumable ? 2.0 : 5.0)
             }
 
         case 0: // Dispatch
             guard let eventName = json["t"] as? String else { return }
             if eventName == "READY", let d = json["d"] as? [String: Any] {
                 handleReadyEvent(d)
+            } else if eventName == "RESUMED" {
+                handleResumedEvent()
             }
 
         default:
@@ -294,6 +324,20 @@ final class DiscordGateway {
     private func handleReadyEvent(_ data: [String: Any]) {
         reconnectAttempt = 0
         invalidSessionCount = 0
+
+        if let sid = data["session_id"] as? String, !sid.isEmpty {
+            sessionID = sid
+        }
+
+        if let rawResume = data["resume_gateway_url"] as? String,
+           var components = URLComponents(string: rawResume) {
+            components.queryItems = [
+                URLQueryItem(name: "v", value: "10"),
+                URLQueryItem(name: "encoding", value: "json")
+            ]
+            resumeGatewayURL = components.url
+        }
+
         var username = "Discord User"
         var displayName = "Discord User"
         var avatarURL: URL?
@@ -311,8 +355,21 @@ final class DiscordGateway {
             }
         }
 
+        cachedUserProfile = (username, displayName, avatarURL)
         connectionState = .connected(username: username, displayName: displayName, avatarURL: avatarURL)
         Logger.shared.success("Discord", "Connected as \(displayName) (@\(username))")
+        onReady?()
+    }
+
+    private func handleResumedEvent() {
+        reconnectAttempt = 0
+        invalidSessionCount = 0
+        if let profile = cachedUserProfile {
+            connectionState = .connected(username: profile.username, displayName: profile.displayName, avatarURL: profile.avatarURL)
+        } else {
+            connectionState = .connected(username: "Discord User", displayName: "Discord User", avatarURL: nil)
+        }
+        Logger.shared.success("Discord", "Session resumed seamlessly (OP 6)")
         onReady?()
     }
 
@@ -336,6 +393,23 @@ final class DiscordGateway {
             ]
         ]
         sendJSON(identify, on: task)
+    }
+
+    private func sendResume(on task: URLSessionWebSocketTask) {
+        guard let sessionID, let sequenceNumber else {
+            sendIdentify(on: task)
+            return
+        }
+        let resume: [String: Any] = [
+            "op": 6,
+            "d": [
+                "token": token,
+                "session_id": sessionID,
+                "seq": sequenceNumber
+            ]
+        ]
+        sendJSON(resume, on: task)
+        Logger.shared.info("Discord", "Sent RESUME (OP 6, seq \(sequenceNumber))")
     }
 
     private func startHeartbeat(for task: URLSessionWebSocketTask) {
@@ -389,6 +463,7 @@ final class DiscordGateway {
         let rawCode = closeCode.rawValue
         if rawCode == 4004 {
             shouldStayConnected = false
+            resetResumeState()
             tearDownSocket(sendClearPresence: false)
             connectionState = .failed("Authentication failed (4004). Check your Discord token in Settings.")
             Logger.shared.error("Discord", "Authentication failed (close code 4004)")
@@ -397,10 +472,16 @@ final class DiscordGateway {
 
         if rawCode == 4010 || rawCode == 4011 || rawCode == 4012 || rawCode == 4013 || rawCode == 4014 {
             shouldStayConnected = false
+            resetResumeState()
             tearDownSocket(sendClearPresence: false)
             connectionState = .failed("Gateway rejected connection (code \(rawCode)).")
             Logger.shared.error("Discord", "Gateway closed with non-retryable code \(rawCode)")
             return
+        }
+
+        if rawCode == 4007 || rawCode == 4009 {
+            // Invalid seq or session timed out — clear resume state before reconnecting
+            resetResumeState()
         }
 
         Logger.shared.warn("Discord", "Disconnected (code \(rawCode)): \(error.localizedDescription)")
@@ -412,7 +493,7 @@ final class DiscordGateway {
         }
     }
 
-    private func scheduleReconnect(resetAttempt: Bool) {
+    private func scheduleReconnect(resetAttempt: Bool, minimumDelay: Double = 0) {
         guard shouldStayConnected else { return }
         reconnectTask?.cancel()
 
@@ -422,13 +503,15 @@ final class DiscordGateway {
             reconnectAttempt += 1
         }
 
-        let delaySeconds = min(30.0, pow(2.0, Double(min(reconnectAttempt, 5))))
+        let baseDelay = min(30.0, pow(2.0, Double(min(reconnectAttempt, 5))))
+        let jitter = Double.random(in: 0.0...1.5)
+        let delaySeconds = max(minimumDelay, baseDelay + jitter)
         connectionState = .reconnecting(attempt: reconnectAttempt)
 
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
-            guard !Task.isCancelled, let self, self.shouldStayConnected else { return }
-            self.openSocket(isReconnect: true)
+            guard !Task.isCancelled else { return }
+            self?.openSocket(isReconnect: true)
         }
     }
 }

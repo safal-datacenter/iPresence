@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
-    @Environment(RPCController.self) private var controller
+    @EnvironmentObject private var controller: RPCController
     @State private var showSetupSheet = false
 
     var body: some View {
@@ -23,10 +23,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showSetupSheet) {
             SetupSheetView()
-                .environment(controller)
         }
         .onAppear {
-            if !controller.settings.hasSeenSetupGuide && !controller.hasSavedToken {
+            if !controller.settings.hasSeenSetupGuide && !controller.hasRequiredCredentials {
                 showSetupSheet = true
                 controller.settings.hasSeenSetupGuide = true
             }

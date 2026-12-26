@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import Observation
+import Combine
 
 enum ScrobbleEndpoint: String, CaseIterable, Identifiable, Sendable {
     case lastFM = "Last.fm"
@@ -31,18 +31,17 @@ struct PendingScrobble: Sendable, Codable {
     let startedAt: Int
 }
 
-@Observable
 @MainActor
-final class LastFMService {
-    private(set) var isSignedIn = false
-    private(set) var username: String = ""
-    private(set) var isAuthenticating = false
-    private(set) var lastError: String?
-    private(set) var sessionScrobbleCount = 0
-    private(set) var pendingQueueCount = 0
-    private(set) var lastScrobbledTrackTitle: String?
-    private(set) var pendingWebAuthToken: String?
-    var activeEndpoint: ScrobbleEndpoint = .lastFM {
+final class LastFMService: ObservableObject {
+    @Published private(set) var isSignedIn = false
+    @Published private(set) var username: String = ""
+    @Published private(set) var isAuthenticating = false
+    @Published private(set) var lastError: String?
+    @Published private(set) var sessionScrobbleCount = 0
+    @Published private(set) var pendingQueueCount = 0
+    @Published private(set) var lastScrobbledTrackTitle: String?
+    @Published private(set) var pendingWebAuthToken: String?
+    @Published var activeEndpoint: ScrobbleEndpoint = .lastFM {
         didSet { UserDefaults.standard.set(activeEndpoint.rawValue, forKey: endpointDefaultsKey) }
     }
 
@@ -381,7 +380,7 @@ final class LastFMService {
         pendingQueueCount = pendingQueue.count
         if pendingQueue.isEmpty {
             UserDefaults.standard.removeObject(forKey: queueDefaultsKey)
-        } else if let encoded = try? JSONDecoder().encode(pendingQueue) {
+        } else if let encoded = try? JSONEncoder().encode(pendingQueue) {
             UserDefaults.standard.set(encoded, forKey: queueDefaultsKey)
         }
     }

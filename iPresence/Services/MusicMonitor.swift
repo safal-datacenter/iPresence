@@ -1,15 +1,14 @@
 import Foundation
 import MediaPlayer
-import Observation
+import Combine
 import UIKit
 
-@Observable
 @MainActor
-final class MusicMonitor {
-    private(set) var authorizationStatus: MPMediaLibraryAuthorizationStatus = MPMediaLibrary.authorizationStatus()
-    private(set) var currentTrack: TrackInfo?
-    private(set) var localArtworkImage: UIImage?
-    private(set) var isMonitoring = false
+final class MusicMonitor: ObservableObject {
+    @Published private(set) var authorizationStatus: MPMediaLibraryAuthorizationStatus = MPMediaLibrary.authorizationStatus()
+    @Published private(set) var currentTrack: TrackInfo?
+    @Published private(set) var localArtworkImage: UIImage?
+    @Published private(set) var isMonitoring = false
 
     var onTrackUpdate: ((TrackInfo?) -> Void)?
     var onTick: ((TrackInfo?) -> Void)?
@@ -156,6 +155,14 @@ final class MusicMonitor {
         guard var track = currentTrack, track.persistentID == persistentID else { return }
         if track.artworkURL != url {
             track.artworkURL = url
+            currentTrack = track
+        }
+    }
+
+    func attachAnimatedArtworkURL(_ url: URL, forPersistentID persistentID: UInt64) {
+        guard var track = currentTrack, track.persistentID == persistentID else { return }
+        if track.animatedArtworkURL != url {
+            track.animatedArtworkURL = url
             currentTrack = track
         }
     }

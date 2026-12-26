@@ -2,9 +2,12 @@ import Foundation
 
 actor ArtworkService {
     private var artworkCache: [String: URL] = [:]
+    private var albumPageCache: [String: URL] = [:]
+    private var animatedArtworkCache: [String: URL] = [:]
+    private var animatedNegativeCache: [String: Date] = [:]
     private var negativeCache: [String: Date] = [:]
-    private var discordAssetCache: [String: String] = [:]
     private let negativeCacheTTL: TimeInterval = 45.0
+    private let animatedNegativeTTL: TimeInterval = 600.0
 
     private struct ITunesSearchResponse: Decodable {
         let results: [ITunesTrack]
@@ -16,6 +19,7 @@ actor ArtworkService {
         let collectionName: String?
         let trackTimeMillis: Int?
         let artworkUrl100: String?
+        let collectionViewUrl: String?
     }
 
     private struct DeezerSearchResponse: Decodable {
@@ -38,11 +42,6 @@ actor ArtworkService {
         let album: Album?
     }
 
-    private struct ExternalAssetResponse: Decodable {
-        let url: String?
-        let external_asset_path: String?
-    }
-
     private struct NormalizedCandidate {
         let title: String
         let artist: String
@@ -53,7 +52,11 @@ actor ArtworkService {
     }
 
     private static var storefrontCountry: String {
-        if let region = Locale.current.region?.identifier, region.count == 2 {
+        if #available(iOS 16, *) {
+            if let region = Locale.current.region?.identifier, region.count == 2 {
+                return region.uppercased()
+            }
+        } else if let region = Locale.current.regionCode, region.count == 2 {
             return region.uppercased()
         }
         return "US"
@@ -87,6 +90,9 @@ actor ArtworkService {
                let artURL = Self.highResITunesURL(from: raw) {
                 artworkCache[key] = artURL
                 negativeCache.removeValue(forKey: key)
+                if let pageStr = exact.collectionViewUrl, let pageURL = URL(string: pageStr) {
+                    albumPageCache[key] = pageURL
+                }
                 let album = exact.collectionName ?? track.album
                 await MainActor.run {
                     Logger.shared.success("Artwork", "Exact ID match (\(track.playbackStoreID)): \"\(album)\"")
@@ -466,82 +472,121 @@ actor ArtworkService {
             .joined(separator: " ")
     }
 
-    // MARK: - Discord External Asset Proxy (with Retry)
+    // MARK: - Animated Album Artwork (Apple Music Motion Covers)
 
-    /// Converts a public artwork URL into a Discord `mp:external/...` asset path
-    /// via the application's external-assets endpoint with one automatic retry on transient failure.
-    func resolveDiscordExternalAsset(
-        imageURL: URL,
-        applicationID: String,
-        token: String
-    ) async -> String? {
-        let appID = applicationID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !appID.isEmpty, !token.isEmpty else { return nil }
-
-        let cacheKey = "\(appID)|\(imageURL.absoluteString)"
-        if let cached = discordAssetCache[cacheKey] {
+    /// Looks up Apple Music's public looping motion cover (HLS .m3u8) for a track.
+    /// Returns nil silently when the album only has a static cover.
+    func fetchAnimatedArtworkURL(for track: TrackInfo) async -> URL? {
+        let key = track.cacheKey
+        if let cached = animatedArtworkCache[key] {
             return cached
         }
-
-        guard let endpoint = URL(string: "https://discord.com/api/v9/applications/\(appID)/external-assets") else {
+        if let missedAt = animatedNegativeCache[key], Date().timeIntervalSince(missedAt) < animatedNegativeTTL {
             return nil
         }
 
-        for attempt in 1...2 {
-            do {
-                var request = URLRequest(url: endpoint, timeoutInterval: 10)
-                request.httpMethod = "POST"
-                request.setValue(token, forHTTPHeaderField: "Authorization")
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.setValue(DiscordClientProfile.userAgent, forHTTPHeaderField: "User-Agent")
-                request.setValue(DiscordClientProfile.origin, forHTTPHeaderField: "Origin")
-                request.setValue(DiscordClientProfile.referer, forHTTPHeaderField: "Referer")
-                request.setValue(DiscordClientProfile.systemLocale, forHTTPHeaderField: "X-Discord-Locale")
-                if let superProps = DiscordClientProfile.superPropertiesBase64 {
-                    request.setValue(superProps, forHTTPHeaderField: "X-Super-Properties")
-                }
-                request.httpBody = try JSONSerialization.data(withJSONObject: ["urls": [imageURL.absoluteString]])
+        // Resolve the Apple Music album page URL from cache or iTunes lookup/search
+        var albumPageURL = albumPageCache[key]
+        if albumPageURL == nil && !track.playbackStoreID.isEmpty && track.playbackStoreID != "0" {
+            let country = Self.storefrontCountry
+            var exactMatch = await lookupITunesByID(track.playbackStoreID, country: country)
+            if exactMatch == nil && country != "US" {
+                exactMatch = await lookupITunesByID(track.playbackStoreID, country: "US")
+            }
+            if let exact = exactMatch,
+               let pageStr = exact.collectionViewUrl,
+               let url = URL(string: pageStr) {
+                albumPageURL = url
+                albumPageCache[key] = url
+            }
+        }
+        if albumPageURL == nil {
+            albumPageURL = await findAppleMusicAlbumPageURL(for: track)
+            if let albumPageURL {
+                albumPageCache[key] = albumPageURL
+            }
+        }
 
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard let http = response as? HTTPURLResponse else { continue }
+        guard let pageURL = albumPageURL,
+              let m3u8URL = await scrapeMotionArtworkURL(from: pageURL) else {
+            animatedNegativeCache[key] = Date()
+            return nil
+        }
 
-                if (200...299).contains(http.statusCode) {
-                    let items = try JSONDecoder().decode([ExternalAssetResponse].self, from: data)
-                    if let path = items.first?.external_asset_path, !path.isEmpty {
-                        let normalized = path.hasPrefix("mp:") ? path : "mp:\(path)"
-                        discordAssetCache[cacheKey] = normalized
-                        return normalized
-                    }
-                    return nil
-                }
+        animatedArtworkCache[key] = m3u8URL
+        animatedNegativeCache.removeValue(forKey: key)
+        await MainActor.run {
+            Logger.shared.info("Artwork", "Found animated cover for \(track.album.isEmpty ? track.title : track.album)")
+        }
+        return m3u8URL
+    }
 
-                if (http.statusCode == 429 || http.statusCode >= 500) && attempt == 1 {
-                    try? await Task.sleep(nanoseconds: 1_200_000_000)
-                    continue
-                }
+    private func findAppleMusicAlbumPageURL(for track: TrackInfo) async -> URL? {
+        let query = [track.artist, track.album.isEmpty ? track.title : track.album]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard !query.isEmpty,
+              let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://itunes.apple.com/search?term=\(encoded)&entity=album&country=\(Self.storefrontCountry)&limit=3") else {
+            return nil
+        }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
+            let decoded = try JSONDecoder().decode(ITunesSearchResponse.self, from: data)
+            if let first = decoded.results.first(where: { $0.collectionViewUrl != nil }),
+               let pageStr = first.collectionViewUrl {
+                return URL(string: pageStr)
+            }
+        } catch {
+            return nil
+        }
+        return nil
+    }
 
-                let code = http.statusCode
-                await MainActor.run {
-                    Logger.shared.warn("Artwork", "Discord external-assets HTTP \(code)")
-                }
-                return nil
-            } catch {
-                if attempt == 1 {
-                    try? await Task.sleep(nanoseconds: 800_000_000)
-                    continue
-                }
-                await MainActor.run {
-                    Logger.shared.warn("Artwork", "External asset resolve failed: \(error.localizedDescription)")
-                }
+    private func scrapeMotionArtworkURL(from albumPageURL: URL) async -> URL? {
+        // Ensure we request the Apple Music web page (music.apple.com)
+        var components = URLComponents(url: albumPageURL, resolvingAgainstBaseURL: false)
+        if components?.host?.contains("itunes.apple.com") == true {
+            components?.host = "music.apple.com"
+        }
+        components?.queryItems = nil
+        guard let musicURL = components?.url else { return nil }
+
+        var request = URLRequest(url: musicURL, timeoutInterval: 8)
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let html = String(data: data, encoding: .utf8) else {
                 return nil
             }
+            // Prefer 1x1 square editorial motion video stream
+            let patterns = [
+                #"https://mvod\.itunes\.apple\.com/[^"'\s<>]+?\.m3u8"#,
+                #"https://[a-z0-9.-]*apple\.com/[^"'\s<>]+?motionSquareVideo[^"'\s<>]*?\.m3u8"#
+            ]
+            for pattern in patterns {
+                if let range = html.range(of: pattern, options: .regularExpression) {
+                    let rawMatch = String(html[range]).replacingOccurrences(of: "\\/", with: "/")
+                    if let videoURL = URL(string: rawMatch) {
+                        return videoURL
+                    }
+                }
+            }
+        } catch {
+            return nil
         }
         return nil
     }
 
     func clearCache() {
         artworkCache.removeAll()
+        albumPageCache.removeAll()
+        animatedArtworkCache.removeAll()
+        animatedNegativeCache.removeAll()
         negativeCache.removeAll()
-        discordAssetCache.removeAll()
     }
 }

@@ -1,34 +1,35 @@
+import AVFoundation
 import MediaPlayer
 import SwiftUI
 
 struct NowPlayingView: View {
-    @Environment(RPCController.self) private var controller
+    @EnvironmentObject private var controller: RPCController
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var musicMonitor: MusicMonitor
+    @EnvironmentObject private var socialSDK: DiscordSocialSDKService
+    @EnvironmentObject private var keepAlive: KeepAliveService
     let onOpenSetup: () -> Void
 
     private var connectionColor: Color {
-        switch controller.settings.discordConnectionMode {
-        case .webhook:
-            if controller.webhook.isActive {
-                return controller.webhook.lastError == nil ? .green : .orange
-            }
-            return controller.webhook.lastError == nil ? .secondary : .red
-        case .gateway:
-            switch controller.gateway.connectionState {
-            case .connected: return .green
-            case .connecting, .reconnecting: return .orange
-            case .failed: return .red
-            case .disconnected: return .secondary
-            }
+        if socialSDK.isReady {
+            return .green
         }
+        if socialSDK.isConnecting {
+            return .orange
+        }
+        if socialSDK.lastError != nil {
+            return .red
+        }
+        return .secondary
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             ScrollView {
                 VStack(spacing: 20) {
                     statusHeaderCard
 
-                    if controller.musicMonitor.authorizationStatus != .authorized {
+                    if musicMonitor.authorizationStatus != .authorized {
                         musicPermissionCard
                     }
 
@@ -39,11 +40,13 @@ struct NowPlayingView: View {
                     infoFooter
                 }
                 .padding()
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("iPresence")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
                         onOpenSetup()
                     } label: {
@@ -53,6 +56,7 @@ struct NowPlayingView: View {
                 }
             }
         }
+        .navigationViewStyle(.stack)
     }
 
     private var statusHeaderCard: some View {
@@ -61,77 +65,49 @@ struct NowPlayingView: View {
                 .fill(connectionColor)
                 .frame(width: 12, height: 12)
                 .overlay {
-                    if controller.isConnected {
+                    if socialSDK.isReady {
                         Circle()
                             .stroke(connectionColor.opacity(0.35), lineWidth: 5)
                     }
                 }
 
             VStack(alignment: .leading, spacing: 2) {
-                if controller.settings.discordConnectionMode == .webhook {
-                    Text(controller.webhook.isActive ? "Connected (Webhook)" : "Disconnected")
-                        .font(.headline)
+                Text(socialSDK.statusLabel)
+                    .font(.headline)
 
-                    if let error = controller.webhook.lastError {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    } else if controller.webhook.isActive {
-                        if let updated = controller.webhook.lastUpdatedAt {
-                            Text("Official ToS-safe embed • Updated \(updated, style: .time)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("Official ToS-safe webhook active")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Text(controller.webhook.hasSavedWebhook ? "Ready to update your channel embed" : "Add your Discord Webhook URL in Settings")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                if let error = socialSDK.lastError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                } else if socialSDK.isReady {
+                    Text(socialSDK.connectedUsername.map { "Sharing as @\($0)" } ?? "Sharing your Apple Music live")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if socialSDK.isConnecting {
+                    Text("Connecting to Discord…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if socialSDK.isAuthenticated {
+                    Text(socialSDK.connectedUsername.map { "Signed in as @\($0)" } ?? "Signed in with Discord")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } else {
-                    Text(controller.gateway.connectionState.shortLabel)
-                        .font(.headline)
-
-                    switch controller.gateway.connectionState {
-                    case .connected(let username, let displayName, _):
-                        Text("\(displayName) (@\(username))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    case .failed(let message):
-                        Text(message)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    case .reconnecting:
-                        Text("Retrying Discord Gateway automatically…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    case .connecting:
-                        Text("Opening WebSocket to Discord…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    case .disconnected:
-                        Text(controller.hasSavedToken ? "Ready to broadcast Apple Music" : "Add your Discord token in Settings")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("Sign in with Discord to get started")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
             Spacer()
 
-            if controller.settings.discordConnectionMode == .webhook {
-                Text("ToS-Safe")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.green.opacity(0.15), in: Capsule())
-                    .foregroundStyle(.green)
-            }
+            Text("ToS-Safe")
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.green.opacity(0.15), in: Capsule())
+                .foregroundStyle(.green)
 
-            if controller.keepAlive.isActive {
+            if keepAlive.isActive {
                 Label("BG", systemImage: "moon.zzz.fill")
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, 8)
@@ -148,12 +124,12 @@ struct NowPlayingView: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Apple Music Access Required", systemImage: "music.note.list")
                 .font(.headline)
-            Text("Grant Media & Apple Music access so iPresence can read the song title, artist, album, and playback progress.")
+            Text("Allow Media & Apple Music access so iPresence can see the song title, artist, album, and progress.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Button {
                 Task {
-                    await controller.musicMonitor.requestAuthorization()
+                    await musicMonitor.requestAuthorization()
                 }
             } label: {
                 Text("Allow Apple Music Access")
@@ -168,12 +144,19 @@ struct NowPlayingView: View {
     private var discordPreviewCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(controller.settings.discordConnectionMode == .webhook ? "WEBHOOK EMBED PREVIEW" : "DISCORD PREVIEW")
+                Text("DISCORD PREVIEW")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
-                    .tracking(0.6)
                 Spacer()
-                if let track = controller.musicMonitor.currentTrack {
+                if let track = musicMonitor.currentTrack {
+                    if settings.showAnimatedArtwork && track.animatedArtworkURL != nil {
+                        Label("MOTION", systemImage: "sparkles")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.accentColor.opacity(0.18), in: Capsule())
+                            .foregroundStyle(Color.accentColor)
+                    }
                     Text(track.status.label.uppercased())
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 8)
@@ -186,15 +169,15 @@ struct NowPlayingView: View {
                 }
             }
 
-            if let track = controller.musicMonitor.currentTrack {
+            if let track = musicMonitor.currentTrack {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("LISTENING TO \(controller.settings.resolvedPresenceName(for: track).uppercased())")
+                    Text("LISTENING TO \(settings.resolvedPresenceName(for: track).uppercased())")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.white.opacity(0.75))
 
                     HStack(spacing: 14) {
                         artworkThumbnail(for: track)
-                            .frame(width: 72, height: 72)
+                            .frame(width: 84, height: 84)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                         VStack(alignment: .leading, spacing: 4) {
@@ -203,12 +186,12 @@ struct NowPlayingView: View {
                                 .foregroundStyle(.white)
                                 .lineLimit(2)
 
-                            Text(controller.settings.resolvedState(for: track))
+                            Text(settings.resolvedState(for: track))
                                 .font(.subheadline)
                                 .foregroundStyle(.white.opacity(0.85))
                                 .lineLimit(1)
 
-                            if !track.album.isEmpty && controller.settings.stateFormatStyle == .artistOnly {
+                            if !track.album.isEmpty && settings.stateFormatStyle == .artistOnly {
                                 Text(track.album)
                                     .font(.caption)
                                     .foregroundStyle(.white.opacity(0.65))
@@ -218,7 +201,7 @@ struct NowPlayingView: View {
                         Spacer(minLength: 0)
                     }
 
-                    if controller.settings.showTimestamps && track.duration > 0 {
+                    if settings.showTimestamps && track.duration > 0 {
                         progressBar(for: track)
                     }
                 }
@@ -238,7 +221,7 @@ struct NowPlayingView: View {
                         .foregroundStyle(.secondary)
                     Text("Nothing Playing")
                         .font(.headline)
-                    Text("Start a song in Apple Music to see your live Discord preview here.")
+                    Text("Play a song in Apple Music to preview how it will look on Discord.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -254,29 +237,38 @@ struct NowPlayingView: View {
 
     @ViewBuilder
     private func artworkThumbnail(for track: TrackInfo) -> some View {
-        if let url = track.artworkURL {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().aspectRatio(contentMode: .fill)
-                case .empty, .failure:
-                    if let localImage = controller.musicMonitor.localArtworkImage {
-                        Image(uiImage: localImage)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    } else {
+        ZStack {
+            if let url = track.artworkURL {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().aspectRatio(contentMode: .fill)
+                    case .empty, .failure:
+                        if let localImage = musicMonitor.localArtworkImage {
+                            Image(uiImage: localImage)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                        } else {
+                            placeholderArtwork
+                        }
+                    @unknown default:
                         placeholderArtwork
                     }
-                @unknown default:
-                    placeholderArtwork
                 }
+            } else if let localImage = musicMonitor.localArtworkImage {
+                Image(uiImage: localImage)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                placeholderArtwork
             }
-        } else if let localImage = controller.musicMonitor.localArtworkImage {
-            Image(uiImage: localImage)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-        } else {
-            placeholderArtwork
+
+            if settings.showAlbumArtwork,
+               settings.showAnimatedArtwork,
+               let motionURL = track.animatedArtworkURL {
+                LoopingVideoView(url: motionURL, isPlaying: track.status == .playing)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -325,28 +317,39 @@ struct NowPlayingView: View {
         VStack(spacing: 10) {
             Button {
                 if !controller.hasRequiredCredentials {
-                    onOpenSetup()
+                    Task {
+                        let ok = await socialSDK.signIn()
+                        if ok {
+                            controller.connect()
+                        }
+                    }
                 } else {
                     controller.toggleConnection()
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: primaryButtonIcon)
+                    if socialSDK.isAuthenticating {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Image(systemName: primaryButtonIcon)
+                    }
                     Text(primaryButtonTitle)
-                        .fontWeight(.semibold)
+                        .font(.body.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
             .tint(controller.isConnected ? .red : .accentColor)
+            .disabled(socialSDK.isAuthenticating)
 
-            if controller.isConnected {
+            if socialSDK.isReady {
                 Button {
-                    controller.musicMonitor.refreshNowPlaying(notify: false)
+                    musicMonitor.refreshNowPlaying(notify: false)
                     controller.pushCurrentPresence()
                 } label: {
-                    Label("Force Refresh Presence", systemImage: "arrow.clockwise")
+                    Label("Refresh Song", systemImage: "arrow.clockwise")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -355,24 +358,30 @@ struct NowPlayingView: View {
     }
 
     private var primaryButtonTitle: String {
-        if controller.isConnected {
+        if socialSDK.isAuthenticating {
+            return "Signing In…"
+        }
+        if controller.isConnected && !controller.isActivelyConnecting {
             return "Disconnect"
         }
         if controller.isActivelyConnecting {
             return "Cancel Connection"
         }
         if !controller.hasRequiredCredentials {
-            return controller.settings.discordConnectionMode == .webhook ? "Set Up Discord Webhook" : "Set Up Discord Connection"
+            return "Sign In with Discord"
         }
-        return controller.settings.discordConnectionMode == .webhook ? "Start Webhook Updates" : "Connect to Discord"
+        return "Connect to Discord"
     }
 
     private var primaryButtonIcon: String {
-        if controller.isConnected {
+        if controller.isConnected && !controller.isActivelyConnecting {
             return "stop.circle.fill"
         }
         if controller.isActivelyConnecting {
             return "xmark.circle.fill"
+        }
+        if !controller.hasRequiredCredentials {
+            return "person.badge.key.fill"
         }
         return "bolt.fill"
     }
@@ -381,12 +390,81 @@ struct NowPlayingView: View {
         HStack(spacing: 8) {
             Image(systemName: "lock.shield.fill")
                 .foregroundStyle(.secondary)
-            Text(controller.settings.discordConnectionMode == .webhook
-                 ? "No paid entitlements or user token required. Your Webhook URL is stored exclusively in the iOS Keychain on this device."
-                 : "No paid entitlements required. Your Discord token is stored exclusively in the iOS Keychain on this device.")
+            Text("Official Discord sign-in only — zero tokens, completely safe, stored privately on your device.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 4)
+    }
+}
+
+// MARK: - Looping Muted Motion Artwork View (iOS 15+)
+
+private struct LoopingVideoView: UIViewRepresentable {
+    let url: URL
+    let isPlaying: Bool
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> PlayerContainerView {
+        let view = PlayerContainerView()
+        view.backgroundColor = .clear
+        view.playerLayer.videoGravity = .resizeAspectFill
+        context.coordinator.configure(url: url, on: view.playerLayer, isPlaying: isPlaying)
+        return view
+    }
+
+    func updateUIView(_ uiView: PlayerContainerView, context: Context) {
+        if context.coordinator.currentURL != url {
+            context.coordinator.configure(url: url, on: uiView.playerLayer, isPlaying: isPlaying)
+        } else if isPlaying {
+            context.coordinator.player?.play()
+        } else {
+            context.coordinator.player?.pause()
+        }
+    }
+
+    static func dismantleUIView(_ uiView: PlayerContainerView, coordinator: Coordinator) {
+        coordinator.teardown()
+    }
+
+    final class PlayerContainerView: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    final class Coordinator {
+        var currentURL: URL?
+        var player: AVQueuePlayer?
+        var looper: AVPlayerLooper?
+
+        func configure(url: URL, on layer: AVPlayerLayer, isPlaying: Bool) {
+            teardown()
+            currentURL = url
+
+            let item = AVPlayerItem(url: url)
+            let queuePlayer = AVQueuePlayer(playerItem: item)
+            queuePlayer.isMuted = true
+            queuePlayer.preventsDisplaySleepDuringVideoPlayback = false
+            queuePlayer.automaticallyWaitsToMinimizeStalling = true
+
+            looper = AVPlayerLooper(player: queuePlayer, templateItem: item)
+            player = queuePlayer
+            layer.player = queuePlayer
+
+            if isPlaying {
+                queuePlayer.play()
+            }
+        }
+
+        func teardown() {
+            player?.pause()
+            looper?.disableLooping()
+            looper = nil
+            player = nil
+            currentURL = nil
+        }
     }
 }

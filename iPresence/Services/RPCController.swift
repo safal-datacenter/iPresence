@@ -1,42 +1,38 @@
 import Foundation
-import Observation
+import Combine
+import UserNotifications
 
-@Observable
 @MainActor
-final class RPCController {
+final class RPCController: ObservableObject {
     let settings = AppSettings()
     let musicMonitor = MusicMonitor()
-    let gateway = DiscordGateway()
-    let webhook = DiscordWebhookService()
+    let socialSDK = DiscordSocialSDKService()
     let keepAlive = KeepAliveService()
     let lastFM = LastFMService()
     let listenBrainz = ListenBrainzService()
     private let artworkService = ArtworkService()
 
-    var hasSavedToken: Bool {
-        !(KeychainHelper.loadToken() ?? "").isEmpty
-    }
-
     var hasRequiredCredentials: Bool {
-        switch settings.discordConnectionMode {
-        case .webhook: return webhook.hasSavedWebhook
-        case .gateway: return hasSavedToken
-        }
+        socialSDK.isAuthenticated
     }
 
     var isConnected: Bool {
-        switch settings.discordConnectionMode {
-        case .webhook: return webhook.isActive
-        case .gateway: return gateway.connectionState.isConnected
-        }
+        socialSDK.isConnected
     }
 
-    private var tokenCache: String = ""
+    var isActivelyConnecting: Bool {
+        socialSDK.isConnecting
+    }
+
     private var presenceTask: Task<Void, Never>?
+    private var lastReminderAt: Date?
+    private let reminderCooldown: TimeInterval = 600 // 10 minutes
+    @Published private(set) var notificationPermissionStatus: UNAuthorizationStatus = .notDetermined
 
     init() {
-        tokenCache = KeychainHelper.loadToken() ?? ""
+        KeychainHelper.purgeLegacyDiscordCredentials()
         lastFM.restoreUsername(settings.lastFMUsername)
+        socialSDK.refreshUserInfoIfNeeded()
 
         musicMonitor.onTrackUpdate = { [weak self] track in
             self?.handleTrackUpdate(track)
@@ -48,80 +44,98 @@ final class RPCController {
             self.listenBrainz.handleTrackSnapshot(track, enabled: self.settings.listenBrainzEnabled)
         }
 
-        gateway.onReady = { [weak self] in
+        socialSDK.onReady = { [weak self] in
             guard let self else { return }
             self.pushCurrentPresence()
             self.flushScrobbleQueuesIfNeeded()
         }
 
         musicMonitor.startMonitoring()
+        refreshNotificationPermissionStatus()
 
         if settings.autoConnect && hasRequiredCredentials {
             connect()
         }
     }
 
-    func updateToken(_ newToken: String) {
-        let trimmed = KeychainHelper.sanitizeToken(newToken)
-        KeychainHelper.saveToken(trimmed)
-        tokenCache = trimmed
-        Logger.shared.info("Security", trimmed.isEmpty ? "Discord token removed from Keychain" : "Discord token saved securely to Keychain")
+    func refreshNotificationPermissionStatus() {
+        Task { [weak self] in
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            self?.notificationPermissionStatus = settings.authorizationStatus
+        }
     }
 
-    func switchConnectionMode(to newMode: DiscordConnectionMode) {
-        guard settings.discordConnectionMode != newMode else { return }
-        let wasActive = isConnected || isActivelyConnecting
-        disconnect()
-        settings.discordConnectionMode = newMode
-        Logger.shared.info("RPC", "Switched Discord mode to \(newMode.displayName)")
-        if wasActive && hasRequiredCredentials {
-            connect()
+    func requestNotificationPermission() async -> Bool {
+        do {
+            let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            refreshNotificationPermissionStatus()
+            return granted
+        } catch {
+            Logger.shared.warn("Alerts", "Notification permission error: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private func sendPlaybackReminderIfNeeded(for track: TrackInfo) {
+        guard settings.playbackRemindersEnabled,
+              track.status == .playing,
+              !isConnected,
+              !isActivelyConnecting else { return }
+
+        if let lastReminderAt, Date().timeIntervalSince(lastReminderAt) < reminderCooldown {
+            return
+        }
+
+        let title = track.title.isEmpty ? "Apple Music is Playing" : "Playing \(track.title)"
+        let body = socialSDK.isAuthenticated
+            ? "Tap to turn on iPresence and share it on Discord."
+            : "Open iPresence to sign in with Discord and share what you're listening to."
+
+        Task { [weak self] in
+            let center = UNUserNotificationCenter.current()
+            let notifSettings = await center.notificationSettings()
+            guard notifSettings.authorizationStatus == .authorized || notifSettings.authorizationStatus == .provisional else {
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+
+            let request = UNNotificationRequest(
+                identifier: "ipresence.playback.reminder",
+                content: content,
+                trigger: nil
+            )
+            do {
+                try await center.add(request)
+                self?.lastReminderAt = Date()
+            } catch {
+                Logger.shared.warn("Alerts", "Couldn't send reminder: \(error.localizedDescription)")
+            }
         }
     }
 
     func connect() {
-        switch settings.discordConnectionMode {
-        case .webhook:
-            guard webhook.hasSavedWebhook else {
-                Logger.shared.warn("Webhook", "Add a valid Discord Webhook URL in Settings before connecting")
-                return
-            }
-            if gateway.connectionState.isConnected || isActivelyConnecting {
-                gateway.disconnect()
-            }
-            if settings.keepAliveEnabled {
-                keepAlive.start()
-            }
-            musicMonitor.startMonitoring()
-            webhook.start()
-            pushCurrentPresence()
-            flushScrobbleQueuesIfNeeded()
-
-        case .gateway:
-            guard !tokenCache.isEmpty else {
-                Logger.shared.warn("RPC", "Add your Discord token in Settings before connecting")
-                return
-            }
-            if webhook.isActive {
-                webhook.stop(clearMessage: true)
-            }
-            if settings.keepAliveEnabled {
-                keepAlive.start()
-            }
-            musicMonitor.startMonitoring()
-            gateway.connect(
-                token: tokenCache,
-                status: settings.discordStatus.rawValue,
-                afk: settings.keepMobileNotifications
-            )
+        guard socialSDK.isAuthenticated else {
+            Logger.shared.warn("Discord", "Sign in with Discord in Settings before connecting")
+            return
         }
+        if settings.keepAliveEnabled {
+            keepAlive.start()
+        }
+        musicMonitor.startMonitoring()
+        socialSDK.connect()
+        if socialSDK.isReady {
+            pushCurrentPresence()
+        }
+        flushScrobbleQueuesIfNeeded()
     }
 
     func disconnect() {
         presenceTask?.cancel()
         presenceTask = nil
-        gateway.disconnect()
-        webhook.stop(clearMessage: true)
+        socialSDK.disconnect()
         keepAlive.stop()
     }
 
@@ -151,14 +165,6 @@ final class RPCController {
         }
     }
 
-    var isActivelyConnecting: Bool {
-        guard settings.discordConnectionMode == .gateway else { return false }
-        switch gateway.connectionState {
-        case .connecting, .reconnecting: return true
-        default: return false
-        }
-    }
-
     func handleSceneBecameActive() {
         musicMonitor.refreshNowPlaying(notify: true)
         flushScrobbleQueuesIfNeeded()
@@ -183,15 +189,15 @@ final class RPCController {
             guard let self else { return }
 
             guard let track else {
-                switch self.settings.discordConnectionMode {
-                case .webhook:
-                    if self.webhook.isActive {
-                        self.webhook.updatePresence(track: nil, artworkURL: nil, presenceName: "Apple Music", stateLine: "", clearWhenPaused: self.settings.clearWhenPaused)
-                    }
-                case .gateway:
-                    if self.gateway.connectionState.isConnected {
-                        self.gateway.updatePresence(nil)
-                    }
+                if self.socialSDK.isConnected {
+                    self.socialSDK.updatePresence(
+                        track: nil,
+                        artworkURL: nil,
+                        presenceName: "Apple Music",
+                        stateLine: "",
+                        showTimestamps: self.settings.showTimestamps,
+                        clearWhenPaused: self.settings.clearWhenPaused
+                    )
                 }
                 return
             }
@@ -205,62 +211,32 @@ final class RPCController {
                 }
             }
 
+            // Look up Apple Music animated motion cover for the in-app preview (non-blocking)
+            if self.settings.showAlbumArtwork && self.settings.showAnimatedArtwork && track.animatedArtworkURL == nil {
+                let trackCopy = track
+                Task { [weak self] in
+                    guard let self else { return }
+                    if let motionURL = await self.artworkService.fetchAnimatedArtworkURL(for: trackCopy) {
+                        self.musicMonitor.attachAnimatedArtworkURL(motionURL, forPersistentID: trackCopy.persistentID)
+                    }
+                }
+            }
+
             guard !Task.isCancelled else { return }
 
-            switch self.settings.discordConnectionMode {
-            case .webhook:
-                guard self.webhook.isActive else { return }
-                self.webhook.updatePresence(
-                    track: track,
-                    artworkURL: self.settings.showAlbumArtwork ? artURL : nil,
-                    presenceName: self.settings.resolvedPresenceName(for: track),
-                    stateLine: self.settings.resolvedState(for: track),
-                    clearWhenPaused: self.settings.clearWhenPaused
-                )
+            if !self.socialSDK.isConnected {
+                self.sendPlaybackReminderIfNeeded(for: track)
                 return
-
-            case .gateway:
-                guard self.gateway.connectionState.isConnected else { return }
-
-                if track.status != .playing && self.settings.clearWhenPaused {
-                    self.gateway.updatePresence(nil)
-                    return
-                }
-
-                var largeImageKey: String?
-                if self.settings.showAlbumArtwork,
-                   let artURL,
-                   !self.settings.applicationID.isEmpty,
-                   !self.tokenCache.isEmpty {
-                    largeImageKey = await self.artworkService.resolveDiscordExternalAsset(
-                        imageURL: artURL,
-                        applicationID: self.settings.applicationID,
-                        token: self.tokenCache
-                    )
-                }
-
-                if largeImageKey == nil && !self.settings.defaultLargeImageKey.isEmpty {
-                    largeImageKey = self.settings.defaultLargeImageKey
-                }
-
-                let timestamps = self.settings.showTimestamps ? track.discordTimestamps : nil
-
-                let payload = DiscordPresencePayload(
-                    status: self.settings.discordStatus.rawValue,
-                    afk: self.settings.keepMobileNotifications,
-                    applicationID: self.settings.applicationID.isEmpty ? nil : self.settings.applicationID,
-                    name: self.settings.resolvedPresenceName(for: track),
-                    details: track.title,
-                    state: self.settings.resolvedState(for: track),
-                    largeImage: largeImageKey,
-                    largeText: track.album.isEmpty ? track.title : track.album,
-                    startTimestampMs: timestamps?.start,
-                    endTimestampMs: timestamps?.end
-                )
-
-                guard !Task.isCancelled else { return }
-                self.gateway.updatePresence(payload)
             }
+
+            self.socialSDK.updatePresence(
+                track: track,
+                artworkURL: self.settings.showAlbumArtwork ? artURL : nil,
+                presenceName: self.settings.resolvedPresenceName(for: track),
+                stateLine: self.settings.resolvedState(for: track),
+                showTimestamps: self.settings.showTimestamps,
+                clearWhenPaused: self.settings.clearWhenPaused
+            )
         }
     }
 }

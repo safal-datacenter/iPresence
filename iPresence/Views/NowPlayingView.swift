@@ -6,11 +6,19 @@ struct NowPlayingView: View {
     let onOpenSetup: () -> Void
 
     private var connectionColor: Color {
-        switch controller.gateway.connectionState {
-        case .connected: return .green
-        case .connecting, .reconnecting: return .orange
-        case .failed: return .red
-        case .disconnected: return .secondary
+        switch controller.settings.discordConnectionMode {
+        case .webhook:
+            if controller.webhook.isActive {
+                return controller.webhook.lastError == nil ? .green : .orange
+            }
+            return controller.webhook.lastError == nil ? .secondary : .red
+        case .gateway:
+            switch controller.gateway.connectionState {
+            case .connected: return .green
+            case .connecting, .reconnecting: return .orange
+            case .failed: return .red
+            case .disconnected: return .secondary
+            }
         }
     }
 
@@ -53,41 +61,75 @@ struct NowPlayingView: View {
                 .fill(connectionColor)
                 .frame(width: 12, height: 12)
                 .overlay {
-                    if controller.gateway.connectionState.isConnected {
+                    if controller.isConnected {
                         Circle()
                             .stroke(connectionColor.opacity(0.35), lineWidth: 5)
                     }
                 }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(controller.gateway.connectionState.shortLabel)
-                    .font(.headline)
+                if controller.settings.discordConnectionMode == .webhook {
+                    Text(controller.webhook.isActive ? "Connected (Webhook)" : "Disconnected")
+                        .font(.headline)
 
-                switch controller.gateway.connectionState {
-                case .connected(let username, let displayName, _):
-                    Text("\(displayName) (@\(username))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                case .failed(let message):
-                    Text(message)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                case .reconnecting:
-                    Text("Retrying Discord Gateway automatically…")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                case .connecting:
-                    Text("Opening WebSocket to Discord…")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                case .disconnected:
-                    Text(controller.hasSavedToken ? "Ready to broadcast Apple Music" : "Add your Discord token in Settings")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if let error = controller.webhook.lastError {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    } else if controller.webhook.isActive {
+                        if let updated = controller.webhook.lastUpdatedAt {
+                            Text("Official ToS-safe embed • Updated \(updated, style: .time)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Official ToS-safe webhook active")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Text(controller.webhook.hasSavedWebhook ? "Ready to update your channel embed" : "Add your Discord Webhook URL in Settings")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(controller.gateway.connectionState.shortLabel)
+                        .font(.headline)
+
+                    switch controller.gateway.connectionState {
+                    case .connected(let username, let displayName, _):
+                        Text("\(displayName) (@\(username))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    case .failed(let message):
+                        Text(message)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    case .reconnecting:
+                        Text("Retrying Discord Gateway automatically…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    case .connecting:
+                        Text("Opening WebSocket to Discord…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    case .disconnected:
+                        Text(controller.hasSavedToken ? "Ready to broadcast Apple Music" : "Add your Discord token in Settings")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
             Spacer()
+
+            if controller.settings.discordConnectionMode == .webhook {
+                Text("ToS-Safe")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.green.opacity(0.15), in: Capsule())
+                    .foregroundStyle(.green)
+            }
 
             if controller.keepAlive.isActive {
                 Label("BG", systemImage: "moon.zzz.fill")
@@ -126,7 +168,7 @@ struct NowPlayingView: View {
     private var discordPreviewCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("DISCORD PREVIEW")
+                Text(controller.settings.discordConnectionMode == .webhook ? "WEBHOOK EMBED PREVIEW" : "DISCORD PREVIEW")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
                     .tracking(0.6)
@@ -196,7 +238,7 @@ struct NowPlayingView: View {
                         .foregroundStyle(.secondary)
                     Text("Nothing Playing")
                         .font(.headline)
-                    Text("Start a song in Apple Music to see your live Discord Rich Presence preview here.")
+                    Text("Start a song in Apple Music to see your live Discord preview here.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -212,19 +254,27 @@ struct NowPlayingView: View {
 
     @ViewBuilder
     private func artworkThumbnail(for track: TrackInfo) -> some View {
-        if let localImage = controller.musicMonitor.localArtworkImage {
-            Image(uiImage: localImage)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-        } else if let url = track.artworkURL {
+        if let url = track.artworkURL {
             AsyncImage(url: url) { phase in
                 switch phase {
                 case .success(let image):
                     image.resizable().aspectRatio(contentMode: .fill)
-                default:
+                case .empty, .failure:
+                    if let localImage = controller.musicMonitor.localArtworkImage {
+                        Image(uiImage: localImage)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } else {
+                        placeholderArtwork
+                    }
+                @unknown default:
                     placeholderArtwork
                 }
             }
+        } else if let localImage = controller.musicMonitor.localArtworkImage {
+            Image(uiImage: localImage)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
         } else {
             placeholderArtwork
         }
@@ -274,7 +324,7 @@ struct NowPlayingView: View {
     private var actionButtons: some View {
         VStack(spacing: 10) {
             Button {
-                if !controller.hasSavedToken {
+                if !controller.hasRequiredCredentials {
                     onOpenSetup()
                 } else {
                     controller.toggleConnection()
@@ -289,9 +339,9 @@ struct NowPlayingView: View {
                 .padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
-            .tint(controller.gateway.connectionState.isConnected ? .red : .accentColor)
+            .tint(controller.isConnected ? .red : .accentColor)
 
-            if controller.gateway.connectionState.isConnected {
+            if controller.isConnected {
                 Button {
                     controller.musicMonitor.refreshNowPlaying(notify: false)
                     controller.pushCurrentPresence()
@@ -305,32 +355,35 @@ struct NowPlayingView: View {
     }
 
     private var primaryButtonTitle: String {
-        switch controller.gateway.connectionState {
-        case .disconnected, .failed:
-            return controller.hasSavedToken ? "Connect to Discord" : "Set Up Discord Connection"
-        case .connecting, .reconnecting:
-            return "Cancel Connection"
-        case .connected:
+        if controller.isConnected {
             return "Disconnect"
         }
+        if controller.isActivelyConnecting {
+            return "Cancel Connection"
+        }
+        if !controller.hasRequiredCredentials {
+            return controller.settings.discordConnectionMode == .webhook ? "Set Up Discord Webhook" : "Set Up Discord Connection"
+        }
+        return controller.settings.discordConnectionMode == .webhook ? "Start Webhook Updates" : "Connect to Discord"
     }
 
     private var primaryButtonIcon: String {
-        switch controller.gateway.connectionState {
-        case .disconnected, .failed:
-            return "bolt.fill"
-        case .connecting, .reconnecting:
-            return "xmark.circle.fill"
-        case .connected:
+        if controller.isConnected {
             return "stop.circle.fill"
         }
+        if controller.isActivelyConnecting {
+            return "xmark.circle.fill"
+        }
+        return "bolt.fill"
     }
 
     private var infoFooter: some View {
         HStack(spacing: 8) {
             Image(systemName: "lock.shield.fill")
                 .foregroundStyle(.secondary)
-            Text("No paid entitlements required. Your Discord token is stored exclusively in the iOS Keychain on this device.")
+            Text(controller.settings.discordConnectionMode == .webhook
+                 ? "No paid entitlements or user token required. Your Webhook URL is stored exclusively in the iOS Keychain on this device."
+                 : "No paid entitlements required. Your Discord token is stored exclusively in the iOS Keychain on this device.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
